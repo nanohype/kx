@@ -1,10 +1,10 @@
-"""runtime-values.py: each Druid runtime string, the catalog's with kx's lines after it.
+"""runtime-values.py: Druid's common runtime string, the catalog's with kx's lines after it.
 
 helm replaces a string value rather than merging it, so a runtime string kx
 sets whole would restate the catalog's and drift from it. These tests hold the
-helper to composing the two in that order, to leaving the strings kx does not
-touch to the catalog, and to refusing a string the catalog no longer sets
-rather than deploying kx's lines alone.
+helper to composing the two in that order, to leaving the service strings that
+replace the catalog's on purpose alone, and to refusing a catalog that no longer
+sets the string rather than deploying kx's lines alone.
 """
 
 import json
@@ -17,16 +17,13 @@ HELPER = "stack/data/druid/runtime-values.py"
 CATALOG = {
     "hostedId": "prod",
     "runtime": "druid.startup.logging.logProperties=true\ndruid.storage.type=s3\n",
-    "router": {"replicas": 2, "runtime": "druid.plaintextPort=8888"},
-    "broker": {"runtime": "druid.broker.http.numConnections=20"},
-    "coordinator": {"runtime": "druid.coordinator.period=PT30S"},
+    "router": {"replicas": 2, "runtime": "druid.router.http.numMaxThreads=32"},
 }
 
 LOCAL = {
     "hostedId": "kx",
     "runtime": "\ndruid.s3.endpoint.url=http://minio.minio.svc.cluster.local:9000\n",
-    "router": {"runtime": "druid.router.http.numConnections=10"},
-    "broker": {"replicas": 1},
+    "router": {"runtime": "druid.global.http.numMaxThreads=10"},
 }
 
 
@@ -45,54 +42,35 @@ def properties(text: str) -> dict:
     return read
 
 
-class TestRuntimeKeys:
-    def test_the_top_level_string_and_each_services(self, helper):
-        assert helper.runtime_keys(LOCAL) == [("runtime",), ("router", "runtime")]
-
-    @pytest.mark.parametrize("local", [
-        {"runtime": None}, {"runtime": {"a": 1}}, {"router": "a string"}, {"router": {}},
-        {"router": {"runtime": 3}},
-    ], ids=["null", "a-mapping", "service-not-a-mapping", "service-without-one", "not-a-string"])
-    def test_anything_that_is_not_a_string_is_not_one(self, helper, local):
-        assert helper.runtime_keys(local) == []
-
-
 class TestCompose:
     def test_the_catalogs_lines_then_kxs(self, helper):
-        out = helper.compose(CATALOG, LOCAL)
-        assert out == {
+        assert helper.compose(CATALOG, LOCAL) == {
             "runtime": "druid.startup.logging.logProperties=true\ndruid.storage.type=s3\n\n"
                        f"{helper.MARKER}\n"
                        "druid.s3.endpoint.url=http://minio.minio.svc.cluster.local:9000",
-            "router": {"runtime": f"druid.plaintextPort=8888\n\n{helper.MARKER}\n"
-                                  "druid.router.http.numConnections=10"},
         }
 
-    def test_a_string_kx_does_not_touch_is_left_to_the_catalog(self, helper):
-        out = helper.compose(CATALOG, LOCAL)
-        assert "broker" not in out and "coordinator" not in out
+    def test_a_service_string_is_left_to_replace_the_catalogs(self, helper):
+        # values-local.yaml's router string reaches helm unchanged and replaces the
+        # catalog's, which is what its laptop sizing is for.
+        assert "router" not in helper.compose(CATALOG, LOCAL)
 
     def test_a_property_kx_sets_again_wins(self, helper):
-        local = {"runtime": "druid.storage.type=local"}
-        composed = helper.compose(CATALOG, local)["runtime"]
+        composed = helper.compose(CATALOG, {"runtime": "druid.storage.type=local"})["runtime"]
         assert properties(composed)["druid.storage.type"] == "local"
         assert properties(composed)["druid.startup.logging.logProperties"] == "true"
 
-    def test_nothing_to_compose(self, helper):
-        assert helper.compose(CATALOG, {"hostedId": "kx"}) == {}
+    @pytest.mark.parametrize("local", [{"hostedId": "kx"}, {"runtime": None}],
+                             ids=["no-runtime", "a-null"])
+    def test_nothing_to_compose(self, helper, local):
+        assert helper.compose(CATALOG, local) == {}
 
-    @pytest.mark.parametrize("catalog,name", [
-        ({}, "runtime"),
-        ({"runtime": ["a list"]}, "runtime"),
-        ({"runtime": "x=1"}, "router.runtime"),
-        ({"runtime": "x=1", "router": "a string"}, "router.runtime"),
-        ({"runtime": "x=1", "router": {"replicas": 1}}, "router.runtime"),
-    ], ids=["no-runtime", "not-a-string", "no-service", "service-not-a-mapping",
-            "service-without-one"])
-    def test_a_string_the_catalog_does_not_set_is_refused(self, helper, catalog, name):
+    @pytest.mark.parametrize("catalog", [{}, {"runtime": ["a list"]}],
+                             ids=["no-runtime", "not-a-string"])
+    def test_a_catalog_that_does_not_set_the_string_is_refused(self, helper, catalog):
         with pytest.raises(SystemExit) as e:
             helper.compose(catalog, LOCAL)
-        assert f"adds lines to {name}, which the catalog's values do not set" in str(e.value.code)
+        assert "adds lines to runtime, which the catalog's values do not set" in str(e.value.code)
 
 
 class TestLoad:
@@ -131,19 +109,18 @@ class TestCommandLine:
         local.write_text(yaml.safe_dump(LOCAL))
         return str(catalog), str(local)
 
-    def test_prints_values_helm_reads_back_as_the_composed_strings(self, helper, run_script,
-                                                                    files):
+    def test_prints_values_helm_reads_back_as_the_composed_string(self, helper, run_script,
+                                                                   files):
         run = run_script(HELPER, *files)
         assert (run.status, run.err) == (0, "")
         assert json.loads(run.out) == yaml.safe_load(run.out) == helper.compose(CATALOG, LOCAL)
 
-    def test_refuses_a_catalog_that_dropped_a_string_kx_adds_to(self, run_script, tmp_path,
-                                                                 files):
+    def test_refuses_a_catalog_that_dropped_the_string(self, run_script, tmp_path, files):
         catalog = tmp_path / "old-catalog.yaml"
-        catalog.write_text(yaml.safe_dump({"runtime": "x=1"}))
+        catalog.write_text(yaml.safe_dump({"hostedId": "prod"}))
         run = run_script(HELPER, str(catalog), files[1])
         assert (run.status, run.out) == (1, "")
-        assert "adds lines to router.runtime" in run.err
+        assert "adds lines to runtime" in run.err
 
     @pytest.mark.parametrize("args", [(), ("catalog.yaml",), ("a", "b", "c")],
                              ids=["nothing", "one", "one-too-many"])

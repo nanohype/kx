@@ -8,16 +8,17 @@
 #   unavailable for druid, but disable is just `kubectl delete ns druid` (which sweeps the
 #   CNPG cluster and every other resource).
 #
-# The Python this needs lives in post-renderer.py and metadata-secret.py beside this file
-# rather than in quoted strings here, so the lint job reads it and the integrity gate
-# compiles it. Nothing in CI runs this installer, so a program embedded in it would meet
-# its first parser on a workstation.
+# The Python this needs lives in post-renderer.py, metadata-secret.py and
+# runtime-values.py beside this file rather than in quoted strings here, so the
+# lint job reads it and the integrity gate compiles it. Nothing in CI runs this
+# installer, so a program embedded in it would meet its first parser on a
+# workstation.
 #
 # Heaviest single addition to kx. Allow 5–10 minutes on first install.
 # Resident footprint after Ready: ~4.5GB.
 #
 # Prereqs (verified at start):
-#   - core (cert-manager, prometheus-operator-crds)
+#   - core (cert-manager)
 #   - data slice enabled (CNPG operator + MinIO)
 #
 # Bring up:  task stack:data:druid:enable

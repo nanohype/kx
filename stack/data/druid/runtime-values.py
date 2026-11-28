@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
-"""Compose each Druid runtime string from the catalog's and the lines kx adds.
+"""Compose Druid's common runtime string from the catalog's and the lines kx adds.
 
     python3 runtime-values.py <catalog-values.yaml> <values-local.yaml> >runtime.json
 
-The chart takes each service's runtime properties as one string value, and helm
-replaces a string value rather than merging it. So values-local.yaml carries
-only the lines kx adds, under the keys the catalog uses, and this writes the
-values file install.sh layers after both: each runtime string values-local.yaml
-sets, as the catalog's string with kx's lines after it. A property kx sets again
-overrides the catalog's, because a properties file keeps the last value it reads
-for a key.
+The chart takes its common runtime properties as one string value, `runtime`,
+and helm replaces a string value rather than merging it. So values-local.yaml
+carries only the lines kx adds to it, and this writes the values file install.sh
+layers after both: the catalog's string with kx's lines after it. A property kx
+sets again overrides the catalog's, because a properties file keeps the last
+value it reads for a key.
 
-A runtime string kx adds to that the catalog does not set is refused. Layered
-anyway, it would deploy kx's lines alone and lose the production config without
-a word.
+Only that string is composed. The router's, broker's and historical's runtime
+strings in values-local.yaml replace the catalog's on purpose, with laptop-sized
+sets that leave production's tuning out, and appending can override a property
+but never remove one.
+
+A catalog that no longer sets `runtime` is refused while kx adds lines to it.
+Layered anyway, kx's lines alone would replace the production config without a
+word.
 
 The output is JSON, which helm reads as YAML.
 """
@@ -23,43 +27,23 @@ import sys
 
 import yaml
 
-# Where kx's lines start in a composed string, for whoever reads the properties
-# a pod mounts.
+# Where kx's lines start in the composed string, for whoever reads the
+# properties a pod mounts.
 MARKER = "# ---- kx: stack/data/druid/values-local.yaml ----"
 
 
-def runtime_keys(local: dict) -> list[tuple[str, ...]]:
-    """The runtime strings values-local.yaml sets: the top-level one, and each service's."""
-    keys = [("runtime",)] if isinstance(local.get("runtime"), str) else []
-    keys += [(service, "runtime") for service, block in local.items()
-             if isinstance(block, dict) and isinstance(block.get("runtime"), str)]
-    return keys
-
-
-def lookup(values: dict, key: tuple[str, ...]):
-    """The value at `key` in a values tree, or None where any step is missing."""
-    node = values
-    for part in key:
-        node = node.get(part) if isinstance(node, dict) else None
-    return node
-
-
 def compose(catalog: dict, local: dict) -> dict:
-    """The values that set each composed runtime string, to layer over both files."""
-    out: dict = {}
-    for key in runtime_keys(local):
-        base = lookup(catalog, key)
-        if not isinstance(base, str):
-            raise SystemExit(f"druid: values-local.yaml adds lines to {'.'.join(key)}, which the "
-                             f"catalog's values do not set, so the string deployed would be "
-                             f"kx's lines alone.")
-        catalog_lines = base.rstrip("\n")
-        kx_lines = lookup(local, key).strip("\n")
-        parent = out
-        for part in key[:-1]:
-            parent = parent.setdefault(part, {})
-        parent[key[-1]] = f"{catalog_lines}\n\n{MARKER}\n{kx_lines}"
-    return out
+    """The values that set the composed runtime string, to layer over both files."""
+    lines = local.get("runtime")
+    if not isinstance(lines, str):
+        return {}
+    base = catalog.get("runtime")
+    if not isinstance(base, str):
+        raise SystemExit("druid: values-local.yaml adds lines to runtime, which the catalog's "
+                         "values do not set, so the string deployed would be kx's lines alone.")
+    catalog_lines = base.rstrip("\n")
+    kx_lines = lines.strip("\n")
+    return {"runtime": f"{catalog_lines}\n\n{MARKER}\n{kx_lines}"}
 
 
 def load(path: str) -> dict:
