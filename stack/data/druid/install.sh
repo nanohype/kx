@@ -81,8 +81,8 @@ fi
 # The chart's common runtime string, composed before anything is created. helm
 # would replace the catalog's string with values-local.yaml's rather than merge
 # them, so runtime-values.py writes the catalog's with kx's lines after it, and
-# step 5 layers that file last. A catalog that no longer sets the string stops
-# the install here.
+# the render below layers that file last. A catalog that no longer sets the
+# string stops the install here.
 RUNTIME_VALUES="$(mktemp)"
 trap 'rm -f "${RUNTIME_VALUES}"' EXIT
 python3 "${SCRIPT_DIR}/runtime-values.py" "${CHART_BASE_VALUES}" "${SCRIPT_DIR}/values-local.yaml" \
