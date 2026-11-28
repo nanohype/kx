@@ -1,10 +1,11 @@
 # kx overrides for the eks-gitops Druid chart.
 # Merged ON TOP OF the sibling checkout's eks-gitops/catalog/druid/values.yaml at install
 # time (see install.sh; override the path via KX_DRUID_CHART_VALUES).
-# The upstream chart is used unmodified. Most of what follows is a local delta,
-# but each runtime string, the top-level one and the router's, broker's and
-# historical's, restates the catalog's whole: helm replaces a string value rather
-# than merging it, so adding kx's lines to one means restating the rest.
+# The upstream chart is used unmodified. Most of what follows is a local delta.
+# The runtime strings are not: helm replaces a string value rather than merging
+# it, so each one replaces the catalog's whole. The top-level one restates the
+# catalog's with kx's lines added, and the router's, broker's and historical's
+# are laptop-sized sets, as the comment above each says.
 
 # Naming — release "ds", hostedId "kx" → resources like `kx-ds-druid-{component}`.
 # (helpers concat `hostedId-Release.Name` for the name root.)
