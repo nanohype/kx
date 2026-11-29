@@ -28,6 +28,11 @@ and applies the result with kubectl.
   generates into the one the chart's helper expects.
 - `stack/data/druid/values-local.yaml` points Druid's deep storage at the
   in-cluster object store.
+- `stack/data/druid/runtime-values.py` composes the chart's common runtime
+  string from the catalog's and the lines `values-local.yaml` adds, because helm
+  replaces a string value rather than merging it. The router's, broker's and
+  historical's runtime strings in `values-local.yaml` replace the catalog's with
+  laptop-sized sets.
 
 Druid is an opt-in inside the data slice, and its own task removes it by
 deleting the `druid` namespace.
