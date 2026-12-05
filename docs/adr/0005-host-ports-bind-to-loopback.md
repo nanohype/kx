@@ -24,7 +24,8 @@ Every host port kx publishes binds to 127.0.0.1:
 
 `scripts/check-slice-integrity.py` fails a kind mapping, or a port a script
 or Taskfile publishes with `docker run` or `docker create`, that does not bind
-loopback.
+loopback. It also fails a container either command puts on the host's network,
+where no publish flag governs what the container exposes.
 
 A service with a default credential and no host port, such as the data slice's
 object store or Druid, is reached in-cluster or through `kubectl port-forward`,
@@ -44,5 +45,5 @@ which binds loopback by default.
 - Loopback does not separate kx from the workstation's own processes, a
   browser included. The defaults are accepted on that basis, and
   [the threat model](../threat-model.md) states what remains.
-- A new port mapping that leaves out `listenAddress`, or a container published
-  without `127.0.0.1`, fails CI.
+- A new port mapping that leaves out `listenAddress`, a container published
+  without `127.0.0.1`, or a container on the host's network fails CI.

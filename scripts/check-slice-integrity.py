@@ -2167,6 +2167,11 @@ DOCKER_GLOBAL_UNVALUED_LETTERS = set("Dv")
 # Go's strconv.ParseBool reads them: `-P=false` publishes nothing.
 FALSE = {"0", "f", "F", "false", "FALSE", "False"}
 
+# The network flag's names: `--net` is the older spelling docker still accepts.
+# On the host's network a container needs no -p to be reached, because its
+# process listens on whatever address it binds.
+DOCKER_NETWORK_FLAGS = {"network", "net"}
+
 
 def command_end(code: str) -> int:
     """Where the command at the start of `code`, a code view, ends.
@@ -2214,19 +2219,21 @@ def docker_letters(word: str, valued: set[str], unvalued: set[str],
     return flags, 1
 
 
-def docker_publishes(segment: str) -> list[tuple[str, str | None]]:
-    """(command, port) for each port the docker command `segment` publishes.
+def docker_publishes(segment: str) -> list[tuple[str, str, str | None]]:
+    """(command, kind, value) for each way the docker command `segment` exposes a port.
 
     `segment` is the command's text after the word docker, to the end of the
-    command. A port is -p's value as written, or None for -P, which publishes
-    every exposed port on every interface. Read as docker reads its flags: its
-    own options, then `container` if it is there, then the command, run or
-    create; then each `--publish VALUE` or `--publish=VALUE`, each `p` in a
-    cluster of one-letter flags (`-p VALUE`, `-pVALUE`, `-dp VALUE`,
-    `-dp=VALUE`), and each `-P` or `--publish-all` that `=false` does not turn
-    off, up to a `--`. Every word to the end of the command is read, the
-    container's own arguments included, which can only report a publish that is
-    not one. Raises ValueError for a segment shlex cannot tokenize.
+    command. The kind is "port" for a -p, with its value as written; "all" for
+    -P, which publishes every exposed port on every interface; and "host" for a
+    container on the host's network, which a -p does not govern. Read as docker
+    reads its flags: its own options, then `container` if it is there, then the
+    command, run or create; then each `--publish VALUE` or `--publish=VALUE`,
+    each `p` in a cluster of one-letter flags (`-p VALUE`, `-pVALUE`,
+    `-dp VALUE`, `-dp=VALUE`), each `-P` or `--publish-all` that `=false` does
+    not turn off, and each `--network` or `--net` whose value is `host`, up to a
+    `--`. Every word to the end of the command is read, the container's own
+    arguments included, which can only report a publish that is not one.
+    Raises ValueError for a segment shlex cannot tokenize.
     """
     lex = shlex.shlex(segment, posix=True, punctuation_chars=True)
     lex.whitespace_split = True
@@ -2243,7 +2250,7 @@ def docker_publishes(segment: str) -> list[tuple[str, str | None]]:
     if words[i:i + 1] == ["container"]:
         i += 1
     verb = words[i] if i < len(words) else ""
-    found: list[tuple[str, str | None]] = []
+    found: list[tuple[str, str, str | None]] = []
     if verb not in DOCKER_PUBLISHERS:
         return found
     i += 1
@@ -2252,27 +2259,29 @@ def docker_publishes(segment: str) -> list[tuple[str, str | None]]:
         following = words[i + 1] if i + 1 < len(words) else None
         if word.startswith("--"):
             name, eq, value = word[2:].partition("=")
-            if name == "publish" and not eq:
+            if (name == "publish" or name in DOCKER_NETWORK_FLAGS) and not eq:
                 value, width = following, 2
             if name == "publish" and value:
-                found.append((verb, value))
+                found.append((verb, "port", value))
+            elif name in DOCKER_NETWORK_FLAGS and value == "host":
+                found.append((verb, "host", None))
             elif name == "publish-all" and value not in FALSE:
-                found.append((verb, None))
+                found.append((verb, "all", None))
         elif word.startswith("-"):
             flags, width = docker_letters(word, DOCKER_VALUED_LETTERS, DOCKER_PUBLISHERS[verb],
                                           following)
             for letter, value in flags:
                 if letter == "p" and value:
-                    found.append((verb, value))
+                    found.append((verb, "port", value))
                 elif letter == "P" and value not in FALSE:
-                    found.append((verb, None))
+                    found.append((verb, "all", None))
         i += width
     return found
 
 
 def docker_publishes_in(text: str) -> tuple[int, list[tuple[int, str]]]:
-    """(ports docker publishes, [(line, why)] for each that does not bind
-    loopback) in shell `text`."""
+    """(ports docker exposes, [(line, why)] for each not bound to loopback) in
+    shell `text`. A container on the host's network counts as one."""
     found, problems = 0, []
     for n, cmd in logical_lines(strip_comments(text)):
         code = code_view(cmd)
@@ -2287,10 +2296,15 @@ def docker_publishes_in(text: str) -> tuple[int, list[tuple[int, str]]]:
                                     "ports it publishes cannot be read"))
                 continue
             found += len(ports)
-            for verb, port in ports:
-                if port is None:
+            for verb, kind, port in ports:
+                if kind == "all":
                     problems.append((n, f"publishes every exposed port (-P) with docker {verb}, "
                                         f"on every interface, not {LOOPBACK}"))
+                elif kind == "host":
+                    problems.append((n, f"puts a container on the host's network with docker "
+                                        f"{verb}, where it listens on whatever address its "
+                                        f"process binds, which this check cannot hold to "
+                                        f"{LOOPBACK}"))
                 elif not port.startswith(LOOPBACK + ":"):
                     problems.append((n, f"publishes {port} with docker {verb}, which binds an "
                                         f"address other than {LOOPBACK}"))
@@ -2306,7 +2320,9 @@ def host_ports_bind_loopback(root: pathlib.Path = ROOT) -> list[str]:
     kind binds a mapping that names no listenAddress to every interface, and
     docker binds a published port that names no address the same way, so both
     are read: every kind mapping, and every port a tracked script or Taskfile
-    command publishes with `docker run` or `docker create`.
+    command publishes with `docker run` or `docker create`. A container either
+    command puts on the host's network is refused as well: no -p governs what it
+    exposes, so nothing here can hold it to loopback.
     """
     label = "every port kx publishes binds to loopback"
     EXAMINED[label] = 0
@@ -3092,6 +3108,31 @@ CONTROLS["every port kx publishes binds to loopback"] = [
         {KIND_CONFIG: BOUND,
          "cluster/r.sh": "docker --context default -D run -p 127.0.0.1:5001:5000 registry:2\n"},
         "publishes 5001:5000",
+    ),
+    (
+        "a container on the host's network, by --network host",
+        {KIND_CONFIG: BOUND, "cluster/r.sh": "docker run -d --network host registry:2\n"},
+        {KIND_CONFIG: BOUND,
+         "cluster/r.sh": "docker run -d --network bridge -p 127.0.0.1:5001:5000 registry:2\n"},
+        "cluster/r.sh:1 puts a container on the host's network with docker run",
+    ),
+    (
+        "a created container on the host's network, by --net host",
+        {KIND_CONFIG: BOUND, "cluster/r.sh": "docker container create --net host registry:2\n"},
+        {KIND_CONFIG: BOUND, "cluster/r.sh": "docker container create --net kind registry:2\n"},
+        "on the host's network with docker create",
+    ),
+    (
+        "a container on the host's network, by --network=host after a cluster of flags",
+        {KIND_CONFIG: BOUND, "cluster/r.sh": "docker run -dt --network=host registry:2\n"},
+        {KIND_CONFIG: BOUND, "cluster/r.sh": "docker run -dt --network=kind registry:2\n"},
+        "on the host's network with docker run",
+    ),
+    (
+        "a Taskfile container on the host's network, by --net=host",
+        {KIND_CONFIG: BOUND, "Taskfile.yaml": _taskfile("docker run -d --net=host registry:2")},
+        {KIND_CONFIG: BOUND, "Taskfile.yaml": _taskfile("docker run -d --net=bridge registry:2")},
+        "Taskfile.yaml task `d` puts a container on the host's network",
     ),
     (
         "a docker run in a comment or an argument publishes nothing",
