@@ -14,6 +14,6 @@ kubectl --request-timeout=60s create namespace monitoring --dry-run=client -o ya
 
 deadline 900 helm upgrade --install opencost opencost/opencost \
   --namespace monitoring \
-  --version 2.5.34 \
+  --version 2.5.35 \
   --values "${SCRIPT_DIR}/values.yaml" \
   --wait --timeout 10m
