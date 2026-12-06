@@ -44,7 +44,7 @@ eks-gitops catalog mirror — `stack/data/druid/` runs the production chart (`ek
 
 - **Chart drift policy:** when the upstream chart changes (eks-gitops), re-render and verify the post-renderer still cleanly removes what it expects. The post-renderer skips kinds `NodePool`, `EC2NodeClass`, `ExternalSecret` and strips nodeSelector labels in the set `karpenter.k8s.aws/instance-family`, `karpenter.sh/capacity-type`, `eks.amazonaws.com/nodegroup`, plus the chart helper's hard-coded `kubernetes.io/arch` and `kubernetes.io/os`. If the upstream chart adds new EKS-only resources, extend the skip list.
 - **Secret shape:** the chart's helper expects a Secret named `<hostedId>-<release>-druid-metadata` with keys `username/password/host/dbname`. `install.sh` pipes CNPG's generated `druid-metadata-app` Secret through `stack/data/druid/metadata-secret.py`, which rewrites it into this shape — do not change naming on either side without updating both.
-- **S3 endpoint:** `values-local.yaml`'s `runtime:` adds `druid.s3.endpoint.url=http://minio.minio.svc.cluster.local:9000` + path-style + http. If MinIO moves or the service name changes, update that block.
+- **S3 endpoint:** `values-local.yaml`'s `runtime:` adds `druid.s3.endpoint.url=http://minio.minio.svc.cluster.local:9000` + path-style + http, and `install.sh` composes those lines onto the catalog's runtime string with `stack/data/druid/runtime-values.py`. If MinIO moves or the service name changes, update that block.
 
 ## Labels on kx's own manifests
 
