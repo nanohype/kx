@@ -198,9 +198,9 @@ jobs:
           ref: ${{ steps.sibling.outputs.ref }}
           persist-credentials: false
 
-      - uses: ./.github/actions/helm
+      - uses: $/.github/actions/helm
 
-      - uses: ./.github/actions/kubeconform
+      - uses: $/.github/actions/kubeconform
 
       # The floor first, so every gate below, render-check.sh among them, has
       # been seen to reject before its verdict is read (ADR 0014).
@@ -313,7 +313,7 @@ jobs:
 
       # The schema gate's self-test runs kubeconform, at the release the render
       # job validates with.
-      - uses: ./.github/actions/kubeconform
+      - uses: $/.github/actions/kubeconform
 
       # The installers' helpers run here and nowhere else in CI, under the floors
       # pyproject.toml states.
