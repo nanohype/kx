@@ -7,10 +7,12 @@ A local Kubernetes (kind) cluster preloaded with the Helm chart catalog from [ek
 ## Prerequisites
 
 ```
-brew install kind helm kubectl go-task
+brew install kind helm kubectl go-task python
 ```
 
 `task` is Taskwarrior and conflicts with go-task; the binary this repo's Taskfiles need comes from `go-task`.
+
+The installers' Python helpers and the tests need `python3` 3.11 or later first on your PATH; the `python` formula above installs one.
 
 Docker Desktop or OrbStack must be running — kind builds its nodes as containers.
 

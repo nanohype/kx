@@ -5,13 +5,19 @@
 # catching in all of them.
 line-length = 100
 
+# The oldest python3 any of it runs on. The gates and tests run on the runner's,
+# and the helpers run on the workstation's, which the README requires to be 3.11
+# or later. Stated here rather than left to ruff's default, which moves between
+# ruff releases and would move the floor with it.
+target-version = "py311"
+
 [lint]
 # F  pyflakes — unused names, undefined names, f-strings with no placeholders
 # E4/E7/E9 pycodestyle — imports, statements, syntax; the whitespace rules are
 #          left out because nothing formats this tree and reflowing hand-aligned
 #          argument lists would be churn with no reader benefit
 # B  bugbear — mutable defaults, loop-variable capture, silent except
-# UP pyupgrade — the floor is the python3 the runner ships
+# UP pyupgrade — spellings target-version supports, and nothing newer
 # PL pylint — the subset ruff implements
 select = ["F", "E4", "E7", "E9", "B", "UP", "PL"]
 
