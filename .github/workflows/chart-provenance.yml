@@ -31,7 +31,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Helm
-        uses: ./.github/actions/helm
+        uses: $/.github/actions/helm
 
       # Fails on `deprecated: true`, and on a description that no longer matches
       # its record: a chart can change hands or products with the flag unset.
