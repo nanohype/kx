@@ -200,10 +200,10 @@ def main() -> int:
     stream = sys.stdin.read()
     # Zero manifests is an error, not a pass, and the emptiest stream is the one
     # that most needs saying so. Guarding this on the stream being non-blank
-    # gated on whether there was TEXT while the check examines MANIFESTS, so a
-    # chart that rendered nothing at all skipped the floor entirely and the
-    # caller printed OK for that slice — the exact failure this file exists to
-    # avoid, reached by the shortest path to it.
+    # would gate on whether there is TEXT while the check examines MANIFESTS, so
+    # a chart that rendered nothing at all would skip the floor entirely and the
+    # caller would print OK for that slice — the exact failure this file exists
+    # to avoid, reached by the shortest path to it.
     if not [d for d in yaml.safe_load_all(stream) if isinstance(d, dict)]:
         print(f"FAIL  {label} — rendered output contains zero manifests; the check examined nothing.")
         return 1
