@@ -1,0 +1,48 @@
+# One-off look at the eks-gitops commit kx is about to follow. Lives only on the
+# throwaway branch proof/catalog-406a2be and is never merged.
+name: proof catalog 406a2be
+
+on:
+  push:
+    branches:
+      - proof/catalog-406a2be
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    name: The catalog commit 406a2be, and what it changed since kx's pin
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: kx
+          persist-credentials: false
+
+      - name: Check out the catalog's default branch with its history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nanohype/eks-gitops
+          path: eks-gitops
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve 406a2be and show what moved since kx's pin
+        working-directory: eks-gitops
+        run: |
+          pinned="$(jq -r '.upstream.ref' ../kx/stack/upstream.json)"
+          full="$(git rev-parse --verify '406a2be^{commit}')"
+          echo "406a2be resolves to $full"
+          git log --oneline -1 "$full"
+          git merge-base --is-ancestor "$full" HEAD && echo "on the default branch, which is at $(git rev-parse HEAD)"
+          git merge-base --is-ancestor "$pinned" "$full" && echo "kx's pin $pinned is an ancestor of it"
+          echo "commits since kx's pin:"
+          git log --oneline "$pinned..$full"
+          echo "files under catalog/ and applicationsets/ that changed:"
+          git diff --stat "$pinned" "$full" -- catalog applicationsets | tail -20
+          echo "chart pin lines that changed:"
+          git diff "$pinned" "$full" -- applicationsets | grep -E '^[-+] *(targetRevision|version|chart):' || echo "(none)"
+          echo "the Druid image block at 406a2be:"
+          git show "$full:catalog/druid/values.yaml" | sed -n '/^image:/,/^[a-z]/p' | head -8
