@@ -294,21 +294,29 @@ jobs:
             | jq -e "$live"' | length > 0 and all(.[]; any((.spec.initContainers // [])[]; .name == "ai-gateway-extproc" and .restartPolicy == "Always"))' >/dev/null \
             || { echo "a gateway pod the rollout ended on runs no ai-gateway-extproc sidecar"; kubectl -n "$ns" get pods -o wide; exit 1; }
 
-          # No credential is configured, so the upstream call cannot be signed; what this
-          # shows is that a request reaches the gateway and is answered there.
+          # The request names the model the route matches, so it is routed to the Bedrock
+          # backend. No credential is configured, so the upstream call cannot succeed; what
+          # this shows is a request matched and carried to the backend by AI Gateway.
+          kubectl -n "$ns" get aigatewayroute blank-gateway -o jsonpath='{.spec.rules}'; echo
+          model="$(kubectl -n "$ns" get aigatewayroute blank-gateway -o json \
+            | jq -r '[.spec.rules[].matches[]?.headers[]? | select(.name == "x-ai-eg-model") | .value][0] // empty')"
+          [ -n "$model" ] || { echo "the AIGatewayRoute matches no x-ai-eg-model value"; exit 1; }
+          echo "the route matches model '$model'"
+          body="$(jq -nc --arg m "$model" '{model: $m, max_tokens: 8, messages: [{role: "user", content: "ping"}]}')"
           kubectl -n "$ns" get svc
           kubectl -n "$ns" port-forward svc/blank-gateway 8080:8080 >/tmp/pf-gw.log 2>&1 &
           code=000
           for _ in $(seq 1 10); do
             sleep 3
             code="$(curl -sS -o /tmp/gw.out -w '%{http_code}' --max-time 60 -H 'Content-Type: application/json' \
-              http://127.0.0.1:8080/anthropic/v1/messages \
-              -d '{"model":"us.anthropic.claude-sonnet-5","max_tokens":8,"messages":[{"role":"user","content":"ping"}]}' || true)"
+              http://127.0.0.1:8080/anthropic/v1/messages -d "$body" || true)"
             [ "$code" != 000 ] && break
           done
           echo "POST /anthropic/v1/messages -> $code"
           head -c 800 /tmp/gw.out; echo
+          kubectl -n "$ns" logs deploy/blank-gateway -c ai-gateway-extproc --tail=20 || true
           [ "$code" != 000 ] || { echo "the gateway did not answer"; cat /tmp/pf-gw.log; exit 1; }
+          [ "$code" != 404 ] || { echo "the gateway matched no route for model '$model'"; exit 1; }
           kubectl -n eks-agent-platform wait modelgateway/blank-gateway --for=jsonpath='{.status.phase}'=Ready --timeout=5m || true
           kubectl -n eks-agent-platform get modelgateway blank-gateway -o wide
 
