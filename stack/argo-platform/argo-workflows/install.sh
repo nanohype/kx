@@ -13,6 +13,6 @@ kubectl --request-timeout=60s create namespace argo --dry-run=client -o yaml | k
 
 deadline 900 helm upgrade --install argo-workflows argo/argo-workflows \
   --namespace argo \
-  --version 2.0.18 \
+  --version 2.0.20 \
   --values "${SCRIPT_DIR}/values.yaml" \
   --wait --timeout 10m
