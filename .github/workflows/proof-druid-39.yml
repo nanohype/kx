@@ -1,6 +1,6 @@
-# One-off proof of Druid on SeaweedFS with the catalog's own Druid image, on a
-# kind cluster. Lives only on the throwaway branch proof/druid-39 and is never
-# merged: CLAUDE.md keeps anything that needs a running cluster out of CI.
+# One-off proof of Druid on SeaweedFS with the catalog's own Druid image and chart,
+# unpatched, on a kind cluster. Lives only on the throwaway branch proof/druid-39
+# and is never merged: CLAUDE.md keeps anything that needs a running cluster out of CI.
 name: proof druid 39
 
 on:
@@ -46,28 +46,14 @@ jobs:
           ref: ${{ steps.catalog.outputs.ref }}
           persist-credentials: false
 
-      - name: The catalog fix under test, in this checkout only
-        working-directory: eks-gitops/catalog/druid/chart/templates/task/base
+      - name: The catalog at upstream.ref, as it is
+        working-directory: eks-gitops/catalog/druid
         run: |
-          # The task's runtime.properties as one block: the common string, then the
-          # task's, without the second toYaml's block header glued to the first's
-          # last line.
-          sed -i \
-            -e 's/^  "runtime.properties":$/  "runtime.properties": |/' \
-            -e 's/^    {{- toYaml .Values.runtime | nindent 4 }}$/    {{- .Values.runtime | nindent 4 }}/' \
-            -e 's/^    {{- toYaml .Values.task.base.runtime | indent 4 }}$/    {{- .Values.task.base.runtime | nindent 4 }}/' \
-            configmap.yaml
-          grep -n -A2 '"runtime.properties"' configmap.yaml
-          grep -q '^  "runtime.properties": |$' configmap.yaml
-          grep -q '^    {{- .Values.runtime | nindent 4 }}$' configmap.yaml
-          grep -q '^    {{- .Values.task.base.runtime | nindent 4 }}$' configmap.yaml
-          # The peon's container named main, where Druid's task runner reads its log.
-          n="$(grep -c -E '^ +- name: .*-druid-task$' template.yaml || true)"
-          [ "$n" = 1 ] || { echo "expected one task container name, found $n"; grep -n 'name:' template.yaml; exit 1; }
-          sed -i -E 's/^( +- name: ).*-druid-task$/\1main/' template.yaml
-          grep -n -E '^ +- name: main$' template.yaml
-          echo "the catalog's image block:"
-          sed -n '/^image:/,/^[a-z]/p' ../../../../values.yaml | head -6
+          grep -n -A2 '"runtime.properties"' chart/templates/task/base/configmap.yaml
+          grep -n -E '^ +- name: ' chart/templates/task/base/template.yaml | head -5
+          grep -n -E 'graceTerminationPeriodSeconds|enforceStrictSNIHostChecking' values.yaml || true
+          grep -n -i 'root level' chart/common/log4j2.xml || true
+          sed -n '/^image:/,/^[a-z]/p' values.yaml | head -4
 
       - name: Room for the images
         run: |
