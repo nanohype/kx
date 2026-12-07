@@ -19,7 +19,7 @@
 #
 # Prereqs (verified at start):
 #   - core (cert-manager)
-#   - data slice enabled (CNPG operator + MinIO)
+#   - data slice enabled (CNPG operator + SeaweedFS, which creates Druid's three buckets)
 #
 # Bring up:  task stack:data:druid:enable
 # Tear down: task stack:data:druid:disable
@@ -65,11 +65,11 @@ require() { # description remedy kubectl-args...
 [ -d "${CHART_DIR}" ] \
   || { echo "ERROR: chart not found at ${CHART_DIR}" >&2; exit 1; }
 require "CNPG"         "Run: task stack:data:enable" get crd clusters.postgresql.cnpg.io
-require "MinIO"        "Run: task stack:data:enable" get ns minio
+require "SeaweedFS"    "Run: task stack:data:enable" get ns seaweedfs
 require "cert-manager" "It is in core; run: task up"  get crd certificates.cert-manager.io
 
 # The post-renderer run over an empty render, before anything is created. It is
-# the program step 5 runs, so this proves that program starts — PyYAML imports
+# the program step 4 runs, so this proves that program starts — PyYAML imports
 # and the file compiles under this python3 — rather than proving something
 # adjacent to it. Its own message names the remedy.
 if ! render_err="$(python3 "${SCRIPT_DIR}/post-renderer.py" </dev/null 2>&1 >/dev/null)"; then
@@ -103,7 +103,7 @@ echo "==> translating CNPG creds → kx-ds-druid-metadata secret"
 # the workstation for as long as the command runs. CNPG's own Secret already
 # holds these values base64-encoded, so metadata-secret.py copies them across
 # without decoding them into an argument list at all. The name is the one the
-# chart helper derives from the release step 5 renders: hostedId kx, release ds.
+# chart helper derives from the release step 4 renders: hostedId kx, release ds.
 kubectl --request-timeout=60s -n druid get secret druid-metadata-app -o json \
   | python3 "${SCRIPT_DIR}/metadata-secret.py" kx-ds-druid-metadata druid \
   | kubectl --request-timeout=60s apply -f -
@@ -111,13 +111,7 @@ kubectl --request-timeout=60s -n druid get secret druid-metadata-app -o json \
 # ---- 3. Admin + system credential secrets ----
 kubectl --request-timeout=60s apply -f "${SCRIPT_DIR}/pre-install/secrets.yaml"
 
-# ---- 4. MinIO buckets ----
-echo "==> ensuring MinIO buckets exist"
-kubectl --request-timeout=60s --timeout=5m delete job -n druid druid-minio-buckets --ignore-not-found
-kubectl --request-timeout=60s apply -f "${SCRIPT_DIR}/pre-install/minio-buckets-job.yaml"
-kubectl --request-timeout=60s -n druid wait --for=condition=Complete job/druid-minio-buckets --timeout=120s
-
-# ---- 5. render chart, filter EKS-only resources, apply ----
+# ---- 4. render chart, filter EKS-only resources, apply ----
 echo "==> rendering Druid chart through post-renderer + applying"
 deadline 300 helm template ds "${CHART_DIR}" \
   --namespace druid \

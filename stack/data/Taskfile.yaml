@@ -2,9 +2,9 @@ version: '3'
 
 tasks:
   enable:
-    desc: Install data slice (minio + velero + cloudnative-pg + nats). Does NOT include druid (heavy).
+    desc: Install data slice (seaweedfs + velero + cloudnative-pg + nats). Does NOT include druid (heavy).
     cmds:
-      - bash {{.TASKFILE_DIR}}/minio/install.sh
+      - bash {{.TASKFILE_DIR}}/seaweedfs/install.sh
       - bash {{.TASKFILE_DIR}}/velero/install.sh
       - bash {{.TASKFILE_DIR}}/cloudnative-pg/install.sh
       - bash {{.TASKFILE_DIR}}/nats/install.sh
@@ -16,11 +16,11 @@ tasks:
       - KUBECONFIG='{{.ROOT_DIR}}/.kube/config' helm uninstall -n nats nats                       || true
       - KUBECONFIG='{{.ROOT_DIR}}/.kube/config' helm uninstall -n cnpg-system cloudnative-pg      || true
       - KUBECONFIG='{{.ROOT_DIR}}/.kube/config' helm uninstall -n velero velero                   || true
-      - KUBECONFIG='{{.ROOT_DIR}}/.kube/config' helm uninstall -n minio minio                     || true
+      - KUBECONFIG='{{.ROOT_DIR}}/.kube/config' helm uninstall -n seaweedfs seaweedfs             || true
       - KUBECONFIG='{{.ROOT_DIR}}/.kube/config' kubectl --request-timeout=60s --timeout=5m delete ns nats --ignore-not-found
       - KUBECONFIG='{{.ROOT_DIR}}/.kube/config' kubectl --request-timeout=60s --timeout=5m delete ns cnpg-system --ignore-not-found
       - KUBECONFIG='{{.ROOT_DIR}}/.kube/config' kubectl --request-timeout=60s --timeout=5m delete ns velero --ignore-not-found
-      - KUBECONFIG='{{.ROOT_DIR}}/.kube/config' kubectl --request-timeout=60s --timeout=5m delete ns minio --ignore-not-found
+      - KUBECONFIG='{{.ROOT_DIR}}/.kube/config' kubectl --request-timeout=60s --timeout=5m delete ns seaweedfs --ignore-not-found
 
   "druid:enable":
     desc: Install Apache Druid (uses eks-gitops chart + kx-local overrides; ~4.5GB resident)

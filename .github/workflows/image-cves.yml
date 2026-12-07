@@ -62,7 +62,7 @@ jobs:
           ref: ${{ steps.sibling.outputs.ref }}
           persist-credentials: false
 
-      - uses: ./.github/actions/helm
+      - uses: $/.github/actions/helm
 
       # Downloaded to a file and checked against the release's published digest
       # before it reaches PATH, as the kubeconform action is.

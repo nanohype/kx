@@ -11,13 +11,13 @@ Kyverno kind means served, absent, or a cluster that could not be read.
 import base64
 import io
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
 HELPER = "stack/ai-platform/bedrock-credentials/credentials.py"
 
-NOW = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 
 # Far enough from any clock a test runs under that main(), which reads the real
 # time, sees one as current and the other as past.
@@ -52,11 +52,11 @@ def refusal(excinfo) -> str:
 class TestParseTime:
     def test_a_utc_time_written_with_z(self, credentials):
         assert credentials.parse_time("2026-01-01T13:30:00Z") == datetime(
-            2026, 1, 1, 13, 30, tzinfo=timezone.utc)
+            2026, 1, 1, 13, 30, tzinfo=UTC)
 
     def test_a_time_with_an_offset(self, credentials):
         at = credentials.parse_time("2026-01-01T15:30:00+02:00")
-        assert at == datetime(2026, 1, 1, 13, 30, tzinfo=timezone.utc)
+        assert at == datetime(2026, 1, 1, 13, 30, tzinfo=UTC)
 
     def test_a_time_with_no_offset_is_not_one(self, credentials):
         assert credentials.parse_time("2026-01-01T13:30:00") is None

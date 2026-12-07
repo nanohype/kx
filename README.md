@@ -7,10 +7,12 @@ A local Kubernetes (kind) cluster preloaded with the Helm chart catalog from [ek
 ## Prerequisites
 
 ```
-brew install kind helm kubectl go-task
+brew install kind helm kubectl go-task python
 ```
 
 `task` is Taskwarrior and conflicts with go-task; the binary this repo's Taskfiles need comes from `go-task`.
+
+The installers' Python helpers and the tests need `python3` 3.11 or later first on your PATH; the `python` formula above installs one.
 
 Docker Desktop or OrbStack must be running — kind builds its nodes as containers.
 
@@ -62,7 +64,7 @@ the current context there. Run it again after `task reset`, which gives the API 
 | autoscaling | keda, vpa, goldilocks, descheduler | `task stack:autoscaling:enable` |
 | argo-platform | argo-events, argo-rollouts, argo-workflows | `task stack:argo-platform:enable` |
 | secrets | external-secrets (kubernetes provider) | `task stack:secrets:enable` |
-| data | minio, velero, cloudnative-pg, nats | `task stack:data:enable` |
+| data | seaweedfs, velero, cloudnative-pg, nats | `task stack:data:enable` |
 | data → druid | apache druid (~4.5 GB resident) | `task stack:data:druid:enable` (requires the data slice) |
 | ai-platform | envoy-ai-gateway (+ CRDs), envoy-gateway (+ CRDs), eks-agent-platform operator | `task stack:ai-platform:enable` |
 | ai-platform → credentials | local AWS identity for the model gateways (needs the security slice) | `task stack:ai-platform:credentials` |

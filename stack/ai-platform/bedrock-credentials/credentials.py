@@ -42,7 +42,7 @@ import base64
 import json
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 # The keys the gateway's signing sidecar reads, in the names the AWS SDKs look
 # for, each paired with the process-credential field it comes from.
@@ -159,7 +159,7 @@ USAGE = ("usage: credentials.py check\n"
 
 
 def main(argv: list[str]) -> int:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if argv[1:] == ["check"]:
         print(admit(load(sys.stdin), now)["Expiration"])
         return 0

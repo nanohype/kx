@@ -19,8 +19,9 @@ Use it to:
 ## Quickstart
 
 ```sh
-brew install kind helm kubectl go-task  # one-time; `task` is Taskwarrior, a different program
+brew install kind helm kubectl go-task python  # one-time; `task` is Taskwarrior, a different program
 # Docker Desktop or OrbStack must be running — kind builds its nodes as containers.
+# The python3 first on your PATH must be 3.11 or later; the `python` formula installs one.
 task up                                # cluster + core stack
 task status                            # see what's running
 task stack:observability:enable        # enable an opt-in slice
