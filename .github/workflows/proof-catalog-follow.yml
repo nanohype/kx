@@ -276,14 +276,20 @@ jobs:
             | jq -e '.items | length > 0 and all(.[]; any(.status.conditions[]?; .type == "Accepted" and .status == "True"))' >/dev/null \
             || { echo "an AIGatewayRoute is not Accepted"; kubectl -n "$ns" get aigatewayroute -o yaml | tail -80; exit 1; }
 
+          # The gateway's Deployment rolls once right after it is created, and the first
+          # ReplicaSet's pod carries no external processor. What has to carry the sidecar
+          # is what the rollout ends on.
           sel=app.kubernetes.io/managed-by=envoy-gateway
-          for _ in $(seq 1 60); do [ -n "$(kubectl -n "$ns" get pods -l "$sel" -o name 2>/dev/null)" ] && break; sleep 5; done
-          kubectl -n "$ns" wait pod -l "$sel" --for=condition=Ready --timeout=10m
+          for _ in $(seq 1 60); do [ -n "$(kubectl -n "$ns" get deploy -l "$sel" -o name 2>/dev/null)" ] && break; sleep 5; done
+          for d in $(kubectl -n "$ns" get deploy -l "$sel" -o name); do
+            kubectl -n "$ns" rollout status "$d" --timeout=10m
+          done
+          live='[.items[] | select(.metadata.deletionTimestamp == null)]'
           kubectl -n "$ns" get pods -l "$sel" -o json \
-            | jq -r '.items[] | .metadata.name as $p | (.spec.initContainers // [])[] | "\($p) init \(.name) \(.image) restartPolicy=\(.restartPolicy // "-")"'
+            | jq -r "$live"'[] | .metadata.name as $p | (.spec.initContainers // [])[] | "\($p) init \(.name) \(.image) restartPolicy=\(.restartPolicy // "-")"'
           kubectl -n "$ns" get pods -l "$sel" -o json \
-            | jq -e '.items | length > 0 and all(.[]; any((.spec.initContainers // [])[]; .name == "ai-gateway-extproc" and .restartPolicy == "Always"))' >/dev/null \
-            || { echo "a gateway pod runs no ai-gateway-extproc sidecar"; exit 1; }
+            | jq -e "$live"' | length > 0 and all(.[]; any((.spec.initContainers // [])[]; .name == "ai-gateway-extproc" and .restartPolicy == "Always"))' >/dev/null \
+            || { echo "a gateway pod the rollout ended on runs no ai-gateway-extproc sidecar"; kubectl -n "$ns" get pods -o wide; exit 1; }
 
           # No credential is configured, so the upstream call cannot be signed; what this
           # shows is that a request reaches the gateway and is answered there.
@@ -300,6 +306,8 @@ jobs:
           echo "POST /anthropic/v1/messages -> $code"
           head -c 800 /tmp/gw.out; echo
           [ "$code" != 000 ] || { echo "the gateway did not answer"; cat /tmp/pf-gw.log; exit 1; }
+          kubectl -n eks-agent-platform wait modelgateway/blank-gateway --for=jsonpath='{.status.phase}'=Ready --timeout=5m || true
+          kubectl -n eks-agent-platform get modelgateway blank-gateway -o wide
 
       - name: What the cluster held
         if: always()
