@@ -112,13 +112,17 @@ jobs:
         working-directory: kx
         run: |
           export KUBECONFIG="$PWD/.kube/config"
-          kubectl -n monitoring port-forward svc/telemetry 4318:4318 >/tmp/pf-otel.log 2>&1 &
+          # The chart binds the collector's receivers to the pod's IP, and a port-forward
+          # dials localhost inside the pod, so the signals go from a pod through the
+          # telemetry Service, the way a tenant sends them.
+          kubectl -n monitoring get cm otel-gateway -o jsonpath='{.data.relay}' | sed -n '/^receivers:/,/^[a-z]/p' || true
+
           kubectl -n monitoring port-forward svc/loki 3100:3100 >/tmp/pf-loki.log 2>&1 &
           kubectl -n monitoring port-forward svc/kube-prometheus-stack-prometheus 9090:9090 >/tmp/pf-prom.log 2>&1 &
           kubectl -n monitoring port-forward svc/tempo 3200:3200 >/tmp/pf-tempo.log 2>&1 &
-          for p in 4318 3100 9090 3200; do
-            for _ in $(seq 1 30); do nc -z 127.0.0.1 "$p" && break; sleep 1; done
-            nc -z 127.0.0.1 "$p" || { echo "nothing listening on $p"; cat /tmp/pf-*.log; exit 1; }
+          for u in http://127.0.0.1:3100/ready http://127.0.0.1:9090/-/ready http://127.0.0.1:3200/ready; do
+            for _ in $(seq 1 30); do curl -sf -o /dev/null --max-time 5 "$u" && break; sleep 2; done
+            curl -sf -o /dev/null --max-time 5 "$u" || { echo "$u never answered"; cat /tmp/pf-*.log; exit 1; }
           done
 
           marker="kx-proof-${GITHUB_RUN_ID}"
@@ -127,10 +131,12 @@ jobs:
           span="$(openssl rand -hex 8)"
           resource='{"attributes":[{"key":"service.name","value":{"stringValue":"kx-proof"}}]}'
           post() {
-            code="$(curl -sS -o /tmp/otlp.out -w '%{http_code}' --max-time 20 \
-              -H 'Content-Type: application/json' "http://127.0.0.1:4318/v1/$1" -d "$2")"
-            echo "POST /v1/$1 -> $code $(head -c 300 /tmp/otlp.out)"
-            [ "$code" = 200 ]
+            out="$(kubectl -n monitoring run "kx-proof-$1" --rm -i --quiet --restart=Never \
+              --image=curlimages/curl:8.11.1 --command -- \
+              curl -sS -o /dev/null -w '%{http_code}\n' --max-time 20 -H 'Content-Type: application/json' \
+              "http://telemetry.monitoring.svc.cluster.local:4318/v1/$1" -d "$2" 2>&1 || true)"
+            echo "POST /v1/$1 through the telemetry Service -> $out"
+            grep -qx '200' <<<"$out"
           }
           post logs "{\"resourceLogs\":[{\"resource\":$resource,\"scopeLogs\":[{\"logRecords\":[{\"timeUnixNano\":\"$now\",\"severityText\":\"INFO\",\"body\":{\"stringValue\":\"$marker\"}}]}]}]}"
           post metrics "{\"resourceMetrics\":[{\"resource\":$resource,\"scopeMetrics\":[{\"metrics\":[{\"name\":\"kx_proof_marker\",\"gauge\":{\"dataPoints\":[{\"asInt\":\"1\",\"timeUnixNano\":\"$now\",\"attributes\":[{\"key\":\"run\",\"value\":{\"stringValue\":\"$GITHUB_RUN_ID\"}}]}]}}]}]}]}"
@@ -175,7 +181,7 @@ jobs:
           svc="$(kubectl -n monitoring get svc -l app.kubernetes.io/name=opencost -o jsonpath='{.items[0].metadata.name}')"
           kubectl -n monitoring get svc "$svc"
           kubectl -n monitoring port-forward "svc/$svc" 9003:9003 >/tmp/pf-opencost.log 2>&1 &
-          for _ in $(seq 1 30); do nc -z 127.0.0.1 9003 && break; sleep 1; done
+          sleep 3
           ok=
           for _ in $(seq 1 24); do
             code="$(curl -sS -o /tmp/oc.out -w '%{http_code}' --max-time 30 \
@@ -184,7 +190,7 @@ jobs:
             sleep 10
           done
           head -c 600 /tmp/oc.out; echo
-          [ -n "$ok" ] || { echo "OpenCost's allocation API never answered 200 (last $code)"; exit 1; }
+          [ -n "$ok" ] || { echo "OpenCost's allocation API never answered 200 (last $code)"; cat /tmp/pf-opencost.log; exit 1; }
 
       - name: task stack:argo-platform:enable
         working-directory: kx
@@ -283,10 +289,14 @@ jobs:
           # shows is that a request reaches the gateway and is answered there.
           kubectl -n "$ns" get svc
           kubectl -n "$ns" port-forward svc/blank-gateway 8080:8080 >/tmp/pf-gw.log 2>&1 &
-          for _ in $(seq 1 30); do nc -z 127.0.0.1 8080 && break; sleep 1; done
-          code="$(curl -sS -o /tmp/gw.out -w '%{http_code}' --max-time 60 -H 'Content-Type: application/json' \
-            http://127.0.0.1:8080/anthropic/v1/messages \
-            -d '{"model":"us.anthropic.claude-sonnet-5","max_tokens":8,"messages":[{"role":"user","content":"ping"}]}' || true)"
+          code=000
+          for _ in $(seq 1 10); do
+            sleep 3
+            code="$(curl -sS -o /tmp/gw.out -w '%{http_code}' --max-time 60 -H 'Content-Type: application/json' \
+              http://127.0.0.1:8080/anthropic/v1/messages \
+              -d '{"model":"us.anthropic.claude-sonnet-5","max_tokens":8,"messages":[{"role":"user","content":"ping"}]}' || true)"
+            [ "$code" != 000 ] && break
+          done
           echo "POST /anthropic/v1/messages -> $code"
           head -c 800 /tmp/gw.out; echo
           [ "$code" != 000 ] || { echo "the gateway did not answer"; cat /tmp/pf-gw.log; exit 1; }
