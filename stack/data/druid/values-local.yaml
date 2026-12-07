@@ -49,6 +49,11 @@ runtime: |-
   # cluster pre-install/postgres.yaml creates, not RDS.
   druid.extensions.loadList=["simple-client-sslcontext","druid-basic-security","druid-s3-extensions","postgresql-metadata-storage","druid-kafka-indexing-service","prometheus-emitter","druid-kubernetes-extensions","druid-kubernetes-overlord-extensions"]
 
+  # Jetty's SNI host check off. Druid's Jetty answers 400 to a request whose Host is not a
+  # name the server certificate carries, and the kubelet's HTTPS probes send the pod's IP,
+  # which kx-ds-druid-tls does not cover, so with the check on no Druid pod becomes ready.
+  druid.server.http.enforceStrictSNIHostChecking=false
+
   # SeaweedFS as the S3 endpoint: signed requests, path-style addressing, plain http.
   druid.s3.endpoint.url=http://seaweedfs-all-in-one.seaweedfs.svc.cluster.local:8333
   druid.s3.endpoint.signingRegion=us-east-1
