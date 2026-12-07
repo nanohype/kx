@@ -90,21 +90,21 @@ for entry in "${PODS[@]}"; do
   # The signer first. A rename upstream makes the policy's lookup by container
   # name find nothing and add nothing, silently — so a missing container is reported
   # as its own failure rather than folded into a missing reference.
-  if ! names_in "${pod}" "${ns}" initContainers | grep -qx "${SIGNER}"; then
+  if ! grep -qx "${SIGNER}" < <(names_in "${pod}" "${ns}" initContainers); then
     echo "FAIL  ${ns}/${pod} — no ${SIGNER} sidecar under initContainers" >&2
     echo "      The signer container was renamed upstream; policy.yaml looks it up" >&2
     echo "      as ${SIGNER}, finds nothing, and adds nothing." >&2
     failed=1
     continue
   fi
-  if ! refs_on "${pod}" "${ns}" initContainers "${SIGNER}" | grep -qx "${SECRET}"; then
+  if ! grep -qx "${SECRET}" < <(refs_on "${pod}" "${ns}" initContainers "${SIGNER}"); then
     echo "FAIL  ${ns}/${pod} — ${SIGNER} does not reference ${SECRET}" >&2
     failed=1
     continue
   fi
 
   # Then envoy, which signs nothing and is given no reference.
-  if refs_on "${pod}" "${ns}" containers envoy | grep -qx "${SECRET}"; then
+  if grep -qx "${SECRET}" < <(refs_on "${pod}" "${ns}" containers envoy); then
     echo "FAIL  ${ns}/${pod} — envoy carries ${SECRET}, which only ${SIGNER} needs" >&2
     failed=1
     continue

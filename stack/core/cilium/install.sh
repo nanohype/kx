@@ -30,7 +30,7 @@ if nginx_status="$(deadline 60 helm status ingress-nginx --namespace ingress-ngi
   echo "Retiring the ingress-nginx release that Cilium's Ingress controller replaces ..."
   helm uninstall ingress-nginx --namespace ingress-nginx --wait --timeout 5m
   retired_nginx=true
-elif ! printf '%s' "${nginx_status}" | grep -q 'release: not found'; then
+elif ! grep -q 'release: not found' <<<"${nginx_status}"; then
   echo "ERROR: could not determine whether ingress-nginx is installed — helm said:" >&2
   printf '%s\n' "${nginx_status}" | sed 's/^/  /' >&2
   exit 1
