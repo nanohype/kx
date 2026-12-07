@@ -1,0 +1,320 @@
+# One-off proof of Druid on SeaweedFS with the SNI host check left to the catalog's
+# runtime string, on a kind cluster. Lives only on the throwaway branch
+# proof/druid-sni-drop and is never merged: CLAUDE.md keeps anything that needs a
+# running cluster out of CI.
+name: proof druid sni drop
+
+on:
+  push:
+    branches:
+      - proof/druid-sni-drop
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    name: Druid on SeaweedFS, on kind
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      KIND_VERSION: v0.33.0
+      TASK_VERSION: v3.55.0
+      KUBECTL_VERSION: v1.36.1
+      KUBECTL_SHA256: 629d3f410e09bf49b64ae7079f7f0bda1191efed311f7d37fdbab0ad5b0ec2b7
+      AWS_ACCESS_KEY_ID: kx-local
+      AWS_SECRET_ACCESS_KEY: kx-local-secret
+      AWS_DEFAULT_REGION: us-east-1
+      S3_URL: http://127.0.0.1:8333
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: kx
+          persist-credentials: false
+
+      - name: Read the catalog ref
+        id: catalog
+        run: |
+          ref="$(jq -r '.upstream.ref' kx/stack/upstream.json)"
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "upstream.ref read as '$ref'"; exit 1; }
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the catalog beside kx, where the Druid installer looks
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nanohype/eks-gitops
+          path: eks-gitops
+          ref: ${{ steps.catalog.outputs.ref }}
+          persist-credentials: false
+
+      - name: The catalog at upstream.ref, as it is
+        working-directory: eks-gitops/catalog/druid
+        run: |
+          grep -n -A2 '"runtime.properties"' chart/templates/task/base/configmap.yaml
+          grep -n -E '^ +- name: ' chart/templates/task/base/template.yaml | head -5
+          grep -n -E 'graceTerminationPeriodSeconds' values.yaml || true
+          # The property kx no longer restates: the catalog's runtime string has to set it.
+          grep -n -E 'druid\.server\.http\.enforceStrictSNIHostChecking=false' values.yaml
+          if grep -n 'enforceStrictSNIHostChecking' ../../../kx/stack/data/druid/values-local.yaml; then
+            echo "FAIL  values-local.yaml still sets the SNI host check"
+            exit 1
+          fi
+          grep -n -i 'root level' chart/common/log4j2.xml || true
+          sed -n '/^image:/,/^[a-z]/p' values.yaml | head -4
+
+      - name: Room for the images
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h / | tail -1
+
+      - uses: $/.github/actions/helm
+
+      - name: kind, task and kubectl at pinned releases
+        run: |
+          bin="$HOME/.local/bin"
+          mkdir -p "$bin"
+          # Module downloads are checked against the Go checksum database.
+          GOBIN="$bin" go install "sigs.k8s.io/kind@${KIND_VERSION}"
+          GOBIN="$bin" go install "github.com/go-task/task/v3/cmd/task@${TASK_VERSION}"
+          curl -sSfL --max-time 120 --retry 3 -o "$bin/kubectl" \
+            "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+          echo "${KUBECTL_SHA256}  $bin/kubectl" | sha256sum -c -
+          chmod +x "$bin/kubectl"
+          echo "$bin" >> "$GITHUB_PATH"
+
+      - name: PyYAML for the Druid installer's helpers, hash-locked
+        run: pip install --quiet --require-hashes -r kx/.github/gate-requirements.txt
+
+      - name: task up
+        working-directory: kx
+        run: task up
+
+      - name: task stack:data:enable
+        working-directory: kx
+        run: task stack:data:enable
+
+      - name: SeaweedFS serves S3 to the kx keys only, with the four buckets
+        working-directory: kx
+        run: |
+          export KUBECONFIG="$PWD/.kube/config"
+          kubectl -n seaweedfs get pods -o wide
+          kubectl -n seaweedfs port-forward svc/seaweedfs-all-in-one 8333:8333 >"$RUNNER_TEMP/pf-s3.log" 2>&1 &
+          for _ in $(seq 1 30); do curl -s -o /dev/null "$S3_URL" && break; sleep 2; done
+          aws --endpoint-url "$S3_URL" s3 ls
+          for b in velero druid-deep-storage druid-index-logs druid-msq; do
+            aws --endpoint-url "$S3_URL" s3api head-bucket --bucket "$b"
+            echo "bucket $b: present"
+          done
+          if aws --endpoint-url "$S3_URL" --no-sign-request s3 ls >/dev/null 2>&1; then
+            echo "FAIL  an unsigned request listed the buckets"
+            exit 1
+          fi
+          echo "an unsigned request is refused"
+
+      - name: Velero writes a backup to SeaweedFS
+        working-directory: kx
+        run: |
+          export KUBECONFIG="$PWD/.kube/config"
+          phase=""
+          for _ in $(seq 1 30); do
+            phase="$(kubectl -n velero get backupstoragelocations.velero.io default -o jsonpath='{.status.phase}')"
+            [ "$phase" = Available ] && break
+            sleep 10
+          done
+          echo "backup storage location: ${phase:-none}"
+          [ "$phase" = Available ]
+          kubectl -n velero apply -f - <<'EOF'
+          apiVersion: velero.io/v1
+          kind: Backup
+          metadata:
+            name: kx-proof
+            namespace: velero
+          spec:
+            includedNamespaces: [seaweedfs]
+            snapshotVolumes: false
+            defaultVolumesToFsBackup: false
+            storageLocation: default
+            ttl: 1h0m0s
+          EOF
+          for _ in $(seq 1 60); do
+            phase="$(kubectl -n velero get backups.velero.io kx-proof -o jsonpath='{.status.phase}')"
+            case "$phase" in Completed|Failed|PartiallyFailed|FailedValidation) break ;; esac
+            sleep 5
+          done
+          echo "backup kx-proof: $phase"
+          kubectl -n velero get backups.velero.io kx-proof -o jsonpath='{.status}'; echo
+          [ "$phase" = Completed ]
+          pgrep -f 'port-forward svc/seaweedfs-all-in-one' >/dev/null \
+            || kubectl -n seaweedfs port-forward svc/seaweedfs-all-in-one 8333:8333 >>"$RUNNER_TEMP/pf-s3.log" 2>&1 &
+          for _ in $(seq 1 30); do curl -s -o /dev/null "$S3_URL" && break; sleep 2; done
+          aws --endpoint-url "$S3_URL" s3 ls s3://velero/backups/kx-proof/
+
+      - name: Druid comes up on SeaweedFS
+        working-directory: kx
+        run: |
+          task stack:data:druid:enable
+          export KUBECONFIG="$PWD/.kube/config"
+          kubectl -n druid get pods -o wide
+          kubectl -n druid logs deploy/kx-ds-druid-router | grep -E 'druid\.s3\.endpoint\.url' | head -3
+          kubectl -n druid logs deploy/kx-ds-druid-router | grep -q 'seaweedfs-all-in-one.seaweedfs.svc.cluster.local:8333'
+          # Every Druid workload runs the image the catalog pins.
+          want="$(sed -n '/^image:/,/^[a-z]/p' ../eks-gitops/catalog/druid/values.yaml | sed -n 's/^ *uri: *//p' | tr -d '\"')"
+          echo "catalog image: ${want:-none}"
+          kubectl -n druid get pods -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.containers[0].image}{" "}{.spec.containers[0].imagePullPolicy}{"\n"}{end}'
+          [ -n "$want" ]
+          for w in deploy/kx-ds-druid-router deploy/kx-ds-druid-broker statefulset/kx-ds-druid-coordinator statefulset/kx-ds-druid-overlord statefulset/kx-ds-druid-historical; do
+            got="$(kubectl -n druid get "$w" -o jsonpath='{.spec.template.spec.containers[0].image}')"
+            [ "$got" = "$want" ] || { echo "FAIL  $w runs $got, not the catalog's $want"; exit 1; }
+          done
+          echo "every Druid workload runs the catalog's image"
+          # Every properties file Druid reads sets the SNI host check exactly once, to false.
+          sni="$(kubectl -n druid get configmaps -o json | jq -r '
+            .items[] | .metadata.name as $n | (.data // {}) | to_entries[]
+            | [.value | split("\n")[] | select(test("^\\s*druid\\.server\\.http\\.enforceStrictSNIHostChecking\\s*="))] as $l
+            | select($l | length > 0)
+            | "\($n)/\(.key)\t\($l | length)\t\($l | map(gsub("\\s"; "")) | join(","))"')"
+          echo "$sni"
+          [ -n "$sni" ] || { echo "FAIL  no Druid properties file sets the SNI host check"; exit 1; }
+          awk -F'\t' '$2 != 1 || $3 != "druid.server.http.enforceStrictSNIHostChecking=false" {bad = 1} END {exit bad}' <<<"$sni" \
+            || { echo "FAIL  a properties file sets the SNI host check other than once, to false"; exit 1; }
+          echo "every properties file sets the SNI host check once, to false"
+
+      - name: The router and the coordinator answer HTTPS where install.sh says, on the release's CA
+        working-directory: kx
+        run: |
+          export KUBECONFIG="$PWD/.kube/config"
+          kubectl -n druid get services,certificates.cert-manager.io,issuers.cert-manager.io
+          ca="$RUNNER_TEMP/druid-ca.crt"
+          kubectl -n druid get secret kx-ds-druid-tls -o jsonpath='{.data.ca\.crt}' | base64 -d >"$ca"
+          openssl x509 -in "$ca" -noout -subject -issuer
+          kubectl -n druid get secret kx-ds-druid-tls -o jsonpath='{.data.tls\.crt}' | base64 -d \
+            | openssl x509 -noout -subject -issuer -ext subjectAltName
+          kubectl -n druid port-forward svc/kx-ds-druid-router 9088:9088 >"$RUNNER_TEMP/pf-router.log" 2>&1 &
+          kubectl -n druid port-forward svc/kx-ds-druid-coordinator 8281:8281 >"$RUNNER_TEMP/pf-coordinator.log" 2>&1 &
+          for port in 9088 8281; do
+            health=""
+            for _ in $(seq 1 30); do
+              health="$(curl -sS --cacert "$ca" "https://localhost:${port}/status/health" 2>/dev/null || true)"
+              [ "$health" = true ] && break
+              sleep 2
+            done
+            if [ "$health" != true ]; then
+              cat "$RUNNER_TEMP"/pf-*.log
+              echo "FAIL  https://localhost:${port}/status/health answered '${health}'"
+              exit 1
+            fi
+            echo "https://localhost:${port}/status/health: true, verified against the release's CA"
+            curl -sS --cacert "$ca" -u admin:admin -o "$RUNNER_TEMP/root-${port}.html" \
+              -w "https://localhost:${port}/ answers %{http_code}, redirect '%{redirect_url}', %{content_type}\n" \
+              "https://localhost:${port}/"
+            head -c 400 "$RUNNER_TEMP/root-${port}.html"; echo
+          done
+
+      - name: Druid stores a segment and its task log in SeaweedFS
+        working-directory: kx
+        run: |
+          export KUBECONFIG="$PWD/.kube/config"
+          ca="$RUNNER_TEMP/druid-ca.crt"
+          router=https://localhost:9088
+          druid() { curl -sS --cacert "$ca" -u admin:admin "$@"; }
+          pgrep -f 'port-forward svc/kx-ds-druid-router' >/dev/null \
+            || { kubectl -n druid port-forward svc/kx-ds-druid-router 9088:9088 >>"$RUNNER_TEMP/pf-router.log" 2>&1 & }
+          for _ in $(seq 1 30); do [ "$(druid "$router/status/health" 2>/dev/null || true)" = true ] && break; sleep 2; done
+          echo "===== the overlord's task runner, as it logged its properties"
+          kubectl -n druid logs statefulset/kx-ds-druid-overlord | grep -E '\* druid\.indexer\.(runner|task)\.' | head -40 || true
+          # The task runner deletes a peon's Job when its task ends, so each peon's
+          # spec, state and log are copied here while the pod exists.
+          peons="$RUNNER_TEMP/peons"
+          mkdir -p "$peons"
+          (
+            while :; do
+              for p in $(kubectl -n druid get pods -l job-name -o name 2>/dev/null); do
+                n="${p#pod/}"
+                kubectl -n druid get "$p" -o json >"$peons/$n.json.new" 2>/dev/null \
+                  && mv "$peons/$n.json.new" "$peons/$n.json"
+                kubectl -n druid logs "$p" --all-containers --prefix >"$peons/$n.log.new" 2>/dev/null \
+                  && mv "$peons/$n.log.new" "$peons/$n.log"
+              done
+              sleep 1
+            done
+          ) &
+          spec="$RUNNER_TEMP/task.json"
+          jq -n '{type: "index_parallel", spec: {
+            dataSchema: {dataSource: "kx_proof",
+              timestampSpec: {column: "ts", format: "iso"},
+              dimensionsSpec: {dimensions: ["name"]},
+              granularitySpec: {segmentGranularity: "day", queryGranularity: "none", rollup: false}},
+            ioConfig: {type: "index_parallel",
+              inputSource: {type: "inline", data: "{\"ts\":\"2026-12-01T00:00:00Z\",\"name\":\"kx\"}\n"},
+              inputFormat: {type: "json"}},
+            tuningConfig: {type: "index_parallel", maxNumConcurrentSubTasks: 1}}}' >"$spec"
+          task_id="$(druid -H 'Content-Type: application/json' --data @"$spec" "$router/druid/indexer/v1/task" \
+            | jq -r .task)"
+          echo "task: $task_id"
+          [ -n "$task_id" ] && [ "$task_id" != null ]
+          status=""
+          for _ in $(seq 1 90); do
+            status="$(druid "$router/druid/indexer/v1/task/${task_id}/status" | jq -r '.status.status')"
+            case "$status" in SUCCESS|FAILED) break ;; esac
+            sleep 10
+          done
+          echo "task status: $status"
+          druid "$router/druid/indexer/v1/task/${task_id}/status" | jq .
+          kubectl -n druid get jobs,pods -o wide
+          sleep 2
+          for j in "$peons"/*.json; do
+            [ -e "$j" ] || { echo "no peon pod was seen"; break; }
+            echo "===== peon $(basename "$j" .json): its containers, their state, then its log"
+            jq -r '.spec.containers[] | "container \(.name): \(.image)",
+              "  command: \((.command // []) | join(" "))",
+              "  args: \((.args // []) | join(" "))",
+              "  env: \([.env[]?.name] | join(" "))",
+              "  envFrom: \([.envFrom[]? | (.secretRef.name // .configMapRef.name)] | join(" "))",
+              "  mounts: \([.volumeMounts[]? | "\(.name)=\(.mountPath)"] | join(" "))"' "$j"
+            jq -r '.status.containerStatuses[]? | "state \(.name): \(.state | tostring)"' "$j"
+            log="${j%.json}.log"
+            if [ -s "$log" ]; then grep -v ' DEBUG ' "$log" | tail -150; else echo "(no log captured)"; fi
+          done
+          if [ "$status" != SUCCESS ]; then
+            echo "===== the task's log"
+            druid "$router/druid/indexer/v1/task/${task_id}/log" | grep -v ' DEBUG ' | tail -200 || true
+            echo "===== the overlord, without its DEBUG lines"
+            kubectl -n druid logs statefulset/kx-ds-druid-overlord | grep -v ' DEBUG ' | tail -200 || true
+            exit 1
+          fi
+          pgrep -f 'port-forward svc/seaweedfs-all-in-one' >/dev/null \
+            || { kubectl -n seaweedfs port-forward svc/seaweedfs-all-in-one 8333:8333 >>"$RUNNER_TEMP/pf-s3.log" 2>&1 & }
+          for _ in $(seq 1 30); do curl -s -o /dev/null "$S3_URL" && break; sleep 2; done
+          echo "deep storage:"; aws --endpoint-url "$S3_URL" s3 ls s3://druid-deep-storage --recursive | tee "$RUNNER_TEMP/deep.txt"
+          echo "task logs:"; aws --endpoint-url "$S3_URL" s3 ls s3://druid-index-logs --recursive | tee "$RUNNER_TEMP/logs.txt"
+          grep -q 'kx_proof' "$RUNNER_TEMP/deep.txt"
+          grep -qF "${task_id}/log" "$RUNNER_TEMP/logs.txt"
+          # The stored log is the peon's own, not the API server's refusal to serve it.
+          aws --endpoint-url "$S3_URL" s3 cp "s3://druid-index-logs/druid/indexing-logs/${task_id}/log" "$RUNNER_TEMP/task.log"
+          grep -v ' DEBUG ' "$RUNNER_TEMP/task.log" | grep -E 'INFO|WARN|ERROR' | tail -15
+          if grep -q 'container main is not valid' "$RUNNER_TEMP/task.log"; then
+            echo "FAIL  the stored task log is the API server's error, not the peon's log"
+            exit 1
+          fi
+          grep -q "$task_id" "$RUNNER_TEMP/task.log"
+
+      - name: What the cluster held
+        if: always()
+        working-directory: kx
+        run: |
+          export KUBECONFIG="$PWD/.kube/config"
+          kubectl get pods -A -o wide || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -60 || true
+          kubectl -n druid get jobs,configmaps -o wide || true
+          # Druid's Jetty logs at DEBUG, which buries everything else in a tail.
+          for ns in seaweedfs velero druid; do
+            for p in $(kubectl -n "$ns" get pods -o name 2>/dev/null); do
+              echo "===== $ns $p"
+              kubectl -n "$ns" logs "$p" --all-containers --tail=5000 | grep -v ' DEBUG ' | tail -80 || true
+              case "$p" in
+                */kx-ds-druid-broker-*|*/kx-ds-druid-coordinator-*|*/kx-ds-druid-historical-*) ;;
+                */kx-ds-druid-overlord-*|*/kx-ds-druid-router-*|*/druid-metadata-*) ;;
+                *) [ "$ns" = druid ] && kubectl -n druid describe "$p" | tail -40 || true ;;
+              esac
+            done
+          done
