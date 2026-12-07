@@ -130,11 +130,14 @@ jobs:
           trace="$(openssl rand -hex 16)"
           span="$(openssl rand -hex 8)"
           resource='{"attributes":[{"key":"service.name","value":{"stringValue":"kx-proof"}}]}'
+          # A Job rather than `kubectl run -i`, whose attach can miss the output of a
+          # container that exits this quickly: its log is read once it has completed.
           post() {
-            out="$(kubectl -n monitoring run "kx-proof-$1" --rm -i --quiet --restart=Never \
-              --image=curlimages/curl:8.11.1 --command -- \
+            kubectl -n monitoring create job "kx-proof-$1" --image=curlimages/curl:8.11.1 -- \
               curl -sS -o /dev/null -w '%{http_code}\n' --max-time 20 -H 'Content-Type: application/json' \
-              "http://telemetry.monitoring.svc.cluster.local:4318/v1/$1" -d "$2" 2>&1 || true)"
+              "http://telemetry.monitoring.svc.cluster.local:4318/v1/$1" -d "$2"
+            kubectl -n monitoring wait "job/kx-proof-$1" --for=condition=Complete --timeout=3m || true
+            out="$(kubectl -n monitoring logs "job/kx-proof-$1" 2>&1 || true)"
             echo "POST /v1/$1 through the telemetry Service -> $out"
             grep -qx '200' <<<"$out"
           }
