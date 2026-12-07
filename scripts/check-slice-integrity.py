@@ -236,7 +236,7 @@ MINIMUM_CHECKS = 19
 # controls examine is CASES EXECUTED. A key whose list is empty satisfies the
 # first and contributes nothing to the second, so emptying every list leaves the
 # suite printing that each invariant is proven to reject having run no proof at
-# all. Case count was also the one quantity here that was never printed.
+# all. The cases run are counted, printed, and held to this floor.
 MINIMUM_CONTROL_CASES = 30
 
 
@@ -719,11 +719,11 @@ GATE_DIR = "scripts"
 # JUDGE, and the one that goes unasked.
 #
 # UNPROBEABLE records why a gate's verdict cannot be exercised from a fixture.
-# Every reason in it is about judgement, and granting the exemption on that axis
-# silently granted it on this one: a gate may be unable to judge inside a
+# Every reason in it is about judgement, and an exemption on that axis must not
+# silently grant one on this axis: a gate may be unable to judge inside a
 # fixture and still be required to refuse when the thing it reads is not there.
-# A gate reporting "this change adds no prose" on every pull request was exempt
-# on the first axis and had never been asked about the second.
+# A gate that cannot reach its diff and reports "this change adds no prose" is
+# exempt on the first axis and still answerable on the second.
 #
 # The verdict required here is narrow and it is not a judgement about the tree:
 # a non-zero exit, a sentence rather than a traceback, and the sentence the gate
@@ -969,19 +969,14 @@ def markdown_paths_resolve(root: pathlib.Path = ROOT) -> list[str]:
     Reads the RAW markdown, because in a document the prose IS the target and
     the blanked view would leave nothing to check.
 
-    The ellipsis exclusion is narrower than what it replaced, and the difference
-    is worth stating rather than leaving for someone to rediscover. It exists so
-    that prose naming a path PRECISELY BECAUSE IT MUST NOT EXIST — the
-    `stack/substitutes/...` this repository tells you not to create — is not
-    read as a claim that the path does. That is a complete answer for the case
-    it was built for.
+    The ellipsis exclusion exists so that prose naming a path PRECISELY BECAUSE
+    IT MUST NOT EXIST — the `stack/substitutes/...` this repository tells you
+    not to create — is not read as a claim that the path does.
 
     What it costs is link coverage: a markdown link target containing an
-    ellipsis was checked before and is skipped now. No such link exists in this
-    tree, so nothing currently depends on it, and the wider rule is not
-    reinstated because doing so would trade a real false positive for a
-    hypothetical true one. The check is sufficient here rather than equivalent
-    to what came before.
+    ellipsis is skipped too. No such link exists in this tree, so nothing
+    depends on it, and checking those targets would trade a real false positive
+    for a hypothetical true one.
     """
     problems = []
     examined = 0
@@ -1255,9 +1250,9 @@ def scrape_surfaces_are_on(root: pathlib.Path = ROOT) -> list[str]:
     Leaving one off makes the scrape a step the reader has to know to take,
     which is the opt-in this workspace's always-complete rule exists to avoid.
 
-    The rule was stated in two values files and enforced in neither, which is
-    how the class stays open: a third addon added with the surface off ships
-    silently, and the two comments become a memorial.
+    A rule stated in a values file's comment is enforced nowhere, which is how
+    the class stays open: the next addon added with the surface off ships
+    silently.
     """
     problems = []
     values = sorted(root.glob("stack/*/*/values*.yaml"))
@@ -1301,10 +1296,10 @@ def require_git(root: pathlib.Path) -> str | None:
     this the first `git` call raises FileNotFoundError, which exits non-zero like
     a refusal and names the binary rather than what could not be determined.
 
-    A tree that is not a repository is the same failure by a different route. The
-    fallback that used to cover it walked the filesystem instead, silently
-    grading whatever happened to be in the directory — which is the behaviour
-    scoping to the tracked set was introduced to stop.
+    A tree that is not a repository is the same failure by a different route. A
+    fallback that walked the filesystem instead would silently grade whatever
+    happened to be in the directory, which is what scoping to the tracked set
+    exists to stop.
     """
     if shutil.which("git") is None:
         return ("git is not on PATH. This suite scopes what it examines to the tracked set, "
@@ -1388,11 +1383,9 @@ def secrets_stay_off_argv(root: pathlib.Path = ROOT) -> list[str]:
     workstation for as long as the command runs. The value is a live credential
     in both places this tree creates one.
 
-    The rule was already written here, in the comment above the installer that
-    builds its Secret on stdin instead. A rule stated at the one site that
-    honours it is a rule the next site does not inherit — which is what happened
-    two directories away, where a Postgres password went onto argv under a
-    comment explaining the translation and saying nothing about the flag.
+    A rule stated only in a comment at the one site that honours it is a rule
+    the next site does not inherit, so it is held here, over every tracked shell
+    script, rather than beside the installer that builds its Secret on stdin.
     """
     problems = []
     scripts = tracked_shell_scripts(root)
@@ -1428,10 +1421,10 @@ APPLIES_A_URL = re.compile(r"kubectl\s+apply\b.*?-f\s+\"?https?://")
 def applies_a_url(text: str) -> bool:
     """Whether any command applies a manifest straight from a URL.
 
-    Read over folded logical lines, because the invocation this exists for wrote
-    its flags on the line after the verb. A pattern that cannot cross a
-    continuation drops that command from its corpus and reports the file clean,
-    which is the same defect the helm invariants above were widened to remove.
+    Read over folded logical lines, because a command can write its flags on the
+    line after the verb. A pattern that cannot cross a continuation drops that
+    command from its corpus and reports the file clean, which is why the helm
+    invariants above read folded lines too.
     """
     return any(APPLIES_A_URL.search(cmd) for _, cmd in logical_lines(strip_comments(text)))
 
@@ -1500,11 +1493,11 @@ def python_files_compile(root: pathlib.Path = ROOT) -> list[str]:
     runs it. The bytecode is written to a scratch directory, so the tree is left
     exactly as it was found.
 
-    The class this closes shipped once: an installer step whose program sat in a
-    shell string, out of reach of every parser, with a backslash inside an
-    f-string expression that no Python release accepts. The step failed on the
-    first workstation that ran it. The companion invariant below keeps programs
-    out of shell strings; this one is what reads them once they are files.
+    The class this closes is a program that meets no parser before a workstation
+    runs it, such as an installer step's program in a shell string: a backslash
+    inside an f-string expression, which no Python release accepts, fails there
+    and nowhere earlier. The companion invariant below keeps programs out of
+    shell strings; this one is what reads them once they are files.
     """
     problems = []
     files = tracked_files(root, "*.py")
@@ -2526,9 +2519,10 @@ CONTROLS = {
             {"README.md": "nothing here\n"},
             {"stack/s/a/install.sh": BOUNDED},
         ),
-        # One case per spelling that used to fall out of the denominator. Each
-        # broken tree carries an UNBOUNDED install written that way, so a check
-        # that cannot see the form reports the tree clean and fails the control.
+        # One case per spelling a narrower pattern would drop from the
+        # denominator. Each broken tree carries an UNBOUNDED install written that
+        # way, so a check that cannot see the form reports the tree clean and
+        # fails the control.
         (
             "an unbounded install using the short -i flag",
             {"stack/s/a/install.sh": "helm upgrade -i a x/a --version 1 --wait\n"},
@@ -2914,9 +2908,8 @@ CONTROLS = {
             "a.py:1",
         ),
         (
-            # The defect this invariant was written after, verbatim in shape: a
-            # backslash inside an f-string's expression, which no Python release
-            # compiles.
+            # The defect this invariant exists for: a backslash inside an
+            # f-string's expression, which no Python release compiles.
             "a backslash inside an f-string expression",
             {"m.py": 'import sys\nmissing = ["a"]\nsys.exit(f"has no {\\", \\".join(missing)}")\n'},
             {"m.py": 'import sys\nmissing = ["a"]\nsys.exit(f"has no {\', \'.join(missing)}")\n'},
@@ -3895,7 +3888,7 @@ def controls() -> int:
     # gate that genuinely inspects its tree, probes it through the same
     # machinery, and observes the exit codes — including the case that matters,
     # a gate that ignores its input and always succeeds.
-    # The honest gate names what it found, because the floor now requires a
+    # The honest gate names what it found, because the floor requires a
     # rejection to identify the planted violation rather than merely occur.
     honest = ("import os, pathlib, sys\n"
               "root = pathlib.Path(os.environ['KX_GATE_ROOT'])\n"
@@ -3970,13 +3963,14 @@ def run(root: pathlib.Path = ROOT) -> int:
         elif floor is not None and n is None:
             # A missing denominator is not a denominator of zero. It is a check
             # that did not say, and the difference matters in the direction that
-            # bites: `n is not None` in the comparison below made an absent count
-            # SKIP the floor and print a clean line, so the one value that means
-            # "nothing was recorded" was the one value no floor applied to.
+            # bites: the `n is not None` in the comparison below would let an
+            # absent count SKIP the floor and print a clean line, so the one
+            # value that means "nothing was recorded" would be the one value no
+            # floor applies to.
             #
-            # Every check sets its count today, which is why this has never
-            # fired — and unreachable-because-something-else-is-true is the
-            # argument rather than the guarantee.
+            # Every check sets its count, so this does not fire, and
+            # unreachable-because-something-else-is-true is the argument rather
+            # than the guarantee.
             failed += 1
             print(f"FAIL  {label}:")
             print(f"        reported clean without recording how much it examined, so its "

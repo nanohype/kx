@@ -104,11 +104,11 @@ class RangeUnavailable(Exception):
     """The diff range could not be determined, so nothing was examined.
 
     Distinct from an empty diff on purpose. "I looked and there was no added
-    prose" and "I could not look" are different facts, and collapsing them is
-    how this gate reported success in the one place it gates: a shallow CI
-    checkout has no merge base, the diff failed, the failure was swallowed into
-    an empty list, and the run printed "this change adds no prose" and exited 0.
-    A skip message prints into a green job, and nobody reads a green job.
+    prose" and "I could not look" are different facts, and collapsing them
+    reports success where nothing was read: a shallow CI checkout has no merge
+    base, the diff fails, and a failure swallowed into an empty list prints
+    "this change adds no prose" and exits 0. A skip message prints into a green
+    job, and nobody reads a green job.
     """
 
 
