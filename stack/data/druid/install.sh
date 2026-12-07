@@ -130,7 +130,11 @@ kubectl --request-timeout=60s -n druid rollout status deployment/kx-ds-druid-bro
 kubectl --request-timeout=60s -n druid rollout status deployment/kx-ds-druid-router       --timeout=10m
 
 echo
-echo "Druid is up."
-echo "  Router UI:        kubectl -n druid port-forward svc/kx-ds-druid-router 8088:8088"
+echo "Druid is up. It serves HTTPS only, as in production, on certificates from the"
+echo "release's own CA, so a browser warns until that CA is trusted."
+echo "  Router UI:        kubectl -n druid port-forward svc/kx-ds-druid-router 9088:9088"
+echo "                    then https://localhost:9088"
 echo "  Coordinator UI:   kubectl -n druid port-forward svc/kx-ds-druid-coordinator 8281:8281"
+echo "                    then https://localhost:8281"
 echo "  Admin password:   admin / admin (see pre-install/secrets.yaml)"
+echo "  CA certificate:   kubectl -n druid get secret kx-ds-druid-tls -o jsonpath='{.data.ca\.crt}' | base64 -d"
