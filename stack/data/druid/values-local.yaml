@@ -49,15 +49,6 @@ runtime: |-
   # cluster pre-install/postgres.yaml creates, not RDS.
   druid.extensions.loadList=["simple-client-sslcontext","druid-basic-security","druid-s3-extensions","postgresql-metadata-storage","druid-kafka-indexing-service","prometheus-emitter","druid-kubernetes-extensions","druid-kubernetes-overlord-extensions"]
 
-  # The keystore passwords as a literal, where the catalog reads them from
-  # DRUID_TLS_KEYSTORE_PASSWORD.
-  druid.server.https.keyManagerPassword=changeit
-  druid.server.https.keyStorePassword=changeit
-  druid.server.https.trustStorePassword=changeit
-  druid.client.https.keyStorePassword=changeit
-  druid.client.https.keyManagerPassword=changeit
-  druid.client.https.trustStorePassword=changeit
-
   # SeaweedFS as the S3 endpoint: signed requests, path-style addressing, plain http.
   druid.s3.endpoint.url=http://seaweedfs-all-in-one.seaweedfs.svc.cluster.local:8333
   druid.s3.endpoint.signingRegion=us-east-1
