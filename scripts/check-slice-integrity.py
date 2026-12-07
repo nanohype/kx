@@ -195,6 +195,8 @@ MINIMUM_EXAMINED = {
     "every gate is observed to reject and to accept": 4,
     "every path named in markdown resolves": 5,
     "CLAUDE.md lists the jobs the merge gate needs": 3,
+    # The kinds and labels on either side, which the run prints.
+    "CLAUDE.md names what the Druid post-renderer removes": 4,
     # Unconditional: one file is the law, not a count sized to this tree.
     "the tree holds content outside the gate directory": 1,
     "every gate refuses when its authority is unavailable": 5,
@@ -227,7 +229,7 @@ MINIMUM_EXAMINED = {
 # CONTROLS both emptied, every per-check control has nothing to report on and
 # the run loop has nothing to iterate, so the whole gate exits 0 having asserted
 # nothing at all.
-MINIMUM_CHECKS = 18
+MINIMUM_CHECKS = 19
 
 # And the control table, which is the corpus that licenses every other verdict
 # in this file. `names - set(CONTROLS)` gates on a label having a KEY; what the
@@ -1090,6 +1092,85 @@ def merge_gate_jobs_are_listed(root: pathlib.Path = ROOT) -> list[str]:
             problems.append(f"CLAUDE.md:{n} lists `{job}`, which the merge gate in "
                             f"{CI_WORKFLOW} does not need.")
     EXAMINED[label] = len(set(needs) | set(listed))
+    return problems
+
+
+# The Druid post-renderer, the sets in it that say what it takes out of the
+# chart's render, and the sentence in CLAUDE.md that says the same.
+DRUID_FILTER = "stack/data/druid/post-renderer.py"
+FILTER_SETS = {"SKIP_KINDS": "kinds", "STRIP_NODE_LABELS": "labels"}
+FILTER_SENTENCE = re.compile(r"The post-renderer skips kinds (?P<kinds>.+?) and strips "
+                             r"nodeSelector labels in the set (?P<labels>.+?)\.(?=\s|$)")
+CODE_SPAN = re.compile(r"`([^`]+)`")
+
+
+def literal_string_sets(source: str) -> dict[str, set[str]]:
+    """The module-level names in source bound to a set of string literals.
+
+    Read from the syntax tree rather than by importing the module, so a module
+    that needs a package to import still has its sets read. A name bound any
+    other way is left out, and the caller reports it.
+    """
+    sets: dict[str, set[str]] = {}
+    for node in ast.parse(source).body:
+        if not (isinstance(node, ast.Assign) and len(node.targets) == 1):
+            continue
+        target, value = node.targets[0], node.value
+        if (isinstance(target, ast.Name) and isinstance(value, ast.Set)
+                and all(isinstance(e, ast.Constant) and isinstance(e.value, str)
+                        for e in value.elts)):
+            sets[target.id] = {e.value for e in value.elts}
+    return sets
+
+
+def druid_filter_is_described(root: pathlib.Path = ROOT) -> list[str]:
+    """CLAUDE.md names exactly the kinds and labels the Druid post-renderer removes.
+
+    The chart drift policy has whoever re-renders the catalog's chart check that
+    the post-renderer still removes what it expects to, and CLAUDE.md's sentence
+    is the list of what that is. The code is the fact, so the sentence is read
+    against SKIP_KINDS and STRIP_NODE_LABELS both ways: a kind or label the code
+    removes that the sentence leaves out, and one the sentence names that the
+    code keeps.
+    """
+    label = "CLAUDE.md names what the Druid post-renderer removes"
+    EXAMINED[label] = 0
+    try:
+        sets = literal_string_sets((root / DRUID_FILTER).read_text())
+    except (OSError, SyntaxError, ValueError) as e:
+        return [f"{DRUID_FILTER} cannot be read ({type(e).__name__}), so there is nothing to "
+                f"hold CLAUDE.md's account of it to."]
+    unset = [name for name in FILTER_SETS if name not in sets]
+    if unset:
+        return [f"{DRUID_FILTER} binds no set of string literals to {' or '.join(unset)}, so "
+                f"there is nothing to hold CLAUDE.md's account of it to."]
+    try:
+        lines = (root / "CLAUDE.md").read_text().splitlines()
+    except OSError:
+        return ["there is no CLAUDE.md, so nothing says what the Druid post-renderer removes."]
+
+    said = [(n, m) for n, line in enumerate(lines, 1) for m in FILTER_SENTENCE.finditer(line)]
+    if not said:
+        return ["CLAUDE.md has no sentence reading \"The post-renderer skips kinds … and strips "
+                "nodeSelector labels in the set …\", so nothing says what "
+                f"{DRUID_FILTER} removes."]
+    if len(said) > 1:
+        return [f"CLAUDE.md says what the Druid post-renderer removes at lines "
+                f"{', '.join(str(n) for n, _ in said)}. One account can be held to the code; "
+                f"two can also disagree with each other."]
+    n, sentence = said[0]
+    problems = []
+    examined = 0
+    for name, group in FILTER_SETS.items():
+        named = set(CODE_SPAN.findall(sentence.group(group)))
+        for item in sorted(sets[name] - named):
+            problems.append(f"CLAUDE.md:{n} leaves out `{item}`, which {name} in "
+                            f"{DRUID_FILTER} holds.")
+        for item in sorted(named - sets[name]):
+            problems.append(f"CLAUDE.md:{n} names `{item}` among the {group}, which {name} in "
+                            f"{DRUID_FILTER} does not hold.")
+        examined += len(sets[name] | named)
+    EXAMINED[label] = examined
     return problems
 
 
@@ -2367,6 +2448,7 @@ CHECKS = [
     ("every gate is observed to reject and to accept", gates_reject_and_accept),
     ("every path named in markdown resolves", markdown_paths_resolve),
     ("CLAUDE.md lists the jobs the merge gate needs", merge_gate_jobs_are_listed),
+    ("CLAUDE.md names what the Druid post-renderer removes", druid_filter_is_described),
     ("the tree holds content outside the gate directory",
      tree_has_content_outside_the_gates),
     ("every gate refuses when its authority is unavailable",
@@ -3014,6 +3096,92 @@ CONTROLS["CLAUDE.md lists the jobs the merge gate needs"] = [
         "no CLAUDE.md at all",
         {CI_WORKFLOW: GATED, "README.md": "x\n"},
         {CI_WORKFLOW: GATED, "CLAUDE.md": JOBS},
+    ),
+]
+
+# A post-renderer that skips two kinds and strips two labels, and the CLAUDE.md
+# sentence naming them. Each case below breaks one side of that agreement.
+FILTER_CODE = ('import sys\n\nSKIP_KINDS = {"NodePool", "ExternalSecret"}\n'
+               'STRIP_NODE_LABELS = {"karpenter.sh/capacity-type", "kubernetes.io/os"}\n')
+FILTER_SAID = ("# kx\n\n- **Chart drift policy:** re-render and check. The post-renderer skips "
+               "kinds `NodePool`, `ExternalSecret` and strips nodeSelector labels in the set "
+               "`karpenter.sh/capacity-type`, plus the chart helper's hard-coded "
+               "`kubernetes.io/os`. If the chart adds more, extend the skip list.\n")
+DESCRIBED = {DRUID_FILTER: FILTER_CODE, "CLAUDE.md": FILTER_SAID}
+
+CONTROLS["CLAUDE.md names what the Druid post-renderer removes"] = [
+    (
+        "a kind the post-renderer skips that CLAUDE.md leaves out",
+        {**DESCRIBED, DRUID_FILTER: FILTER_CODE.replace('"ExternalSecret"}',
+                                                        '"ExternalSecret", "EC2NodeClass"}')},
+        DESCRIBED,
+        "CLAUDE.md:3 leaves out `EC2NodeClass`",
+    ),
+    (
+        "a kind CLAUDE.md names that the post-renderer keeps",
+        {**DESCRIBED, "CLAUDE.md": FILTER_SAID.replace("`ExternalSecret` and",
+                                                       "`ExternalSecret`, `EC2NodeClass` and")},
+        DESCRIBED,
+        "names `EC2NodeClass` among the kinds",
+    ),
+    (
+        "a label the post-renderer strips that CLAUDE.md leaves out",
+        {**DESCRIBED, DRUID_FILTER: FILTER_CODE.replace(
+            '"kubernetes.io/os"}', '"kubernetes.io/os", "eks.amazonaws.com/nodegroup"}')},
+        DESCRIBED,
+        "leaves out `eks.amazonaws.com/nodegroup`",
+    ),
+    (
+        "a label CLAUDE.md names that the post-renderer keeps",
+        {**DESCRIBED, "CLAUDE.md": FILTER_SAID.replace("`kubernetes.io/os`.",
+                                                       "`kubernetes.io/os` and `kubernetes.io/arch`.")},
+        DESCRIBED,
+        "names `kubernetes.io/arch` among the labels",
+    ),
+    (
+        "a label named among the kinds",
+        {**DESCRIBED, "CLAUDE.md": FILTER_SAID.replace(
+            "`ExternalSecret` and", "`ExternalSecret`, `kubernetes.io/os` and").replace(
+            ", plus the chart helper's hard-coded `kubernetes.io/os`", "")},
+        DESCRIBED,
+        "names `kubernetes.io/os` among the kinds",
+    ),
+    (
+        "the account given twice, so two can disagree",
+        {**DESCRIBED, "CLAUDE.md": FILTER_SAID + FILTER_SAID.split("\n\n", 1)[1]},
+        DESCRIBED,
+        "at lines 3, 4",
+    ),
+    (
+        "no account of the post-renderer in CLAUDE.md",
+        {**DESCRIBED, "CLAUDE.md": "# kx\n\nThe post-renderer filters the chart's render.\n"},
+        DESCRIBED,
+        "has no sentence",
+    ),
+    (
+        "a skip list the code computes rather than lists",
+        {**DESCRIBED, DRUID_FILTER: FILTER_CODE.replace('{"NodePool", "ExternalSecret"}',
+                                                        'set(["NodePool", "ExternalSecret"])')},
+        DESCRIBED,
+        "binds no set of string literals to SKIP_KINDS",
+    ),
+    (
+        "a post-renderer that does not parse",
+        {**DESCRIBED, DRUID_FILTER: "SKIP_KINDS = {\n"},
+        DESCRIBED,
+        "cannot be read (SyntaxError)",
+    ),
+    (
+        "no post-renderer at all",
+        {"CLAUDE.md": FILTER_SAID},
+        DESCRIBED,
+        "cannot be read (FileNotFoundError)",
+    ),
+    (
+        "no CLAUDE.md at all",
+        {DRUID_FILTER: FILTER_CODE, "README.md": "x\n"},
+        DESCRIBED,
+        "there is no CLAUDE.md",
     ),
 ]
 

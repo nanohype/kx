@@ -8,16 +8,17 @@
 #   unavailable for druid, but disable is just `kubectl delete ns druid` (which sweeps the
 #   CNPG cluster and every other resource).
 #
-# The Python this needs lives in post-renderer.py and metadata-secret.py beside this file
-# rather than in quoted strings here, so the lint job reads it and the integrity gate
-# compiles it. Nothing in CI runs this installer, so a program embedded in it would meet
-# its first parser on a workstation.
+# The Python this needs lives in post-renderer.py, metadata-secret.py and
+# runtime-values.py beside this file rather than in quoted strings here, so the
+# lint job reads it and the integrity gate compiles it. Nothing in CI runs this
+# installer, so a program embedded in it would meet its first parser on a
+# workstation.
 #
 # Heaviest single addition to kx. Allow 5–10 minutes on first install.
 # Resident footprint after Ready: ~4.5GB.
 #
 # Prereqs (verified at start):
-#   - core (cert-manager, prometheus-operator-crds)
+#   - core (cert-manager)
 #   - data slice enabled (CNPG operator + SeaweedFS, which creates Druid's three buckets)
 #
 # Bring up:  task stack:data:druid:enable
@@ -77,6 +78,16 @@ if ! render_err="$(python3 "${SCRIPT_DIR}/post-renderer.py" </dev/null 2>&1 >/de
   exit 1
 fi
 
+# The chart's common runtime string, composed before anything is created. helm
+# would replace the catalog's string with values-local.yaml's rather than merge
+# them, so runtime-values.py writes the catalog's with kx's lines after it, and
+# the render below layers that file last. A catalog that no longer sets the
+# string stops the install here.
+RUNTIME_VALUES="$(mktemp)"
+trap 'rm -f "${RUNTIME_VALUES}"' EXIT
+python3 "${SCRIPT_DIR}/runtime-values.py" "${CHART_BASE_VALUES}" "${SCRIPT_DIR}/values-local.yaml" \
+  >"${RUNTIME_VALUES}"
+
 kubectl --request-timeout=60s create namespace druid --dry-run=client -o yaml | kubectl --request-timeout=60s apply -f -
 
 # ---- 1. Postgres for metadata (CNPG) ----
@@ -106,6 +117,7 @@ deadline 300 helm template ds "${CHART_DIR}" \
   --namespace druid \
   --values "${CHART_BASE_VALUES}" \
   --values "${SCRIPT_DIR}/values-local.yaml" \
+  --values "${RUNTIME_VALUES}" \
   | python3 "${SCRIPT_DIR}/post-renderer.py" \
   | kubectl --request-timeout=60s apply --server-side --field-manager kx-druid -n druid -f -
 
@@ -118,7 +130,11 @@ kubectl --request-timeout=60s -n druid rollout status deployment/kx-ds-druid-bro
 kubectl --request-timeout=60s -n druid rollout status deployment/kx-ds-druid-router       --timeout=10m
 
 echo
-echo "Druid is up."
-echo "  Router UI:        kubectl -n druid port-forward svc/kx-ds-druid-router 8088:8088"
+echo "Druid is up. It serves HTTPS only, as in production, on certificates from the"
+echo "release's own CA, so a browser warns until that CA is trusted."
+echo "  Router UI:        kubectl -n druid port-forward svc/kx-ds-druid-router 9088:9088"
+echo "                    then https://localhost:9088"
 echo "  Coordinator UI:   kubectl -n druid port-forward svc/kx-ds-druid-coordinator 8281:8281"
+echo "                    then https://localhost:8281"
 echo "  Admin password:   admin / admin (see pre-install/secrets.yaml)"
+echo "  CA certificate:   kubectl -n druid get secret kx-ds-druid-tls -o jsonpath='{.data.ca\.crt}' | base64 -d"
