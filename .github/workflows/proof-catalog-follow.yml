@@ -12,39 +12,44 @@ permissions:
   contents: read
 
 jobs:
-  resolve:
-    name: The catalog's default branch, against the pin
+  samples:
+    name: The operator's sample resources, at the sibling pin
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: kx
           persist-credentials: false
 
-      - name: Check out the catalog at its default branch, with history
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Read the sibling ref
+        id: sibling
+        run: |
+          ref="$(jq -r '.siblings["eks-agent-platform"].ref' kx/stack/upstream.json)"
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "sibling ref read as '$ref'"; exit 1; }
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: nanohype/eks-gitops
-          path: eks-gitops
-          fetch-depth: 0
+          repository: nanohype/eks-agent-platform
+          path: eks-agent-platform
+          ref: ${{ steps.sibling.outputs.ref }}
           persist-credentials: false
 
-      - name: What moved since the pin
+      - name: Where its Platform and ModelGateway samples live
+        working-directory: eks-agent-platform
         run: |
-          pin="$(jq -r '.upstream.ref' kx/stack/upstream.json)"
-          echo "pin  $pin"
-          echo "head $(git -C eks-gitops rev-parse HEAD)"
-          git -C eks-gitops log --format='%H %s' "${pin}..HEAD"
-          git -C eks-gitops diff --stat "$pin" HEAD
-          git -C eks-gitops diff "$pin" HEAD | head -4000
-
-      - name: sync, then check, at that head
-        working-directory: kx
-        env:
-          EKS_GITOPS_DIR: ${{ github.workspace }}/eks-gitops
-        run: |
-          pip install --quiet --timeout 60 --retries 3 --require-hashes -r .github/gate-requirements.txt
-          python3 scripts/mirror-check.py sync
-          git diff
-          python3 scripts/mirror-check.py check
+          git rev-parse HEAD
+          ls charts/operator/crds
+          echo "--- files declaring a Platform or a ModelGateway, outside the CRDs"
+          grep -rlE --include='*.yaml' --include='*.yml' '^kind: (Platform|ModelGateway|Tenant)$' . | grep -v '/crds/' | sort | head -40
+          echo "--- mentions of kx"
+          grep -rnE --include='*.md' 'kx|kind-kx|stack:ai-platform' . | head -30
+          for f in $(grep -rlE --include='*.yaml' '^kind: (Platform|ModelGateway)$' . | grep -v '/crds/' | grep -iE 'sample|example|blank|local|kind' | sort | head -8); do
+            echo "===== $f"; cat "$f"
+          done
+          echo "--- ModelGateway spec, from the CRD"
+          f="$(grep -lE '^\s+kind: ModelGateway$' charts/operator/crds/*.yaml | head -1)"
+          echo "$f"; yq '.spec.versions[] | {"name": .name, "required": .schema.openAPIV3Schema.properties.spec.required, "props": (.schema.openAPIV3Schema.properties.spec.properties | keys)}' "$f"
+          f="$(grep -lE '^\s+kind: Platform$' charts/operator/crds/*.yaml | head -1)"
+          echo "$f"; yq '.spec.versions[] | {"name": .name, "required": .schema.openAPIV3Schema.properties.spec.required, "props": (.schema.openAPIV3Schema.properties.spec.properties | keys)}' "$f"
