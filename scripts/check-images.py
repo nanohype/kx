@@ -96,15 +96,13 @@ yaml.SafeLoader.add_constructor(
 # got.
 FLOATING = {"latest", "main", "master", "stable", "edge", "dev", "nightly"}
 
-# Scanned at both tiers, failed on one. The threshold is load-bearing and was
-# hiding a great deal: measured on three pinned images, CRITICAL-only reported
-# 2, 0 and 2 where HIGH+CRITICAL reported 42, 8 and 108 — so an image with no
-# CRITICAL printed "ok" while carrying eight HIGH findings, and the clean line
-# said nothing about them.
+# Scanned at both tiers, failed on one. A CRITICAL-only scan prints "ok" for an
+# image carrying any number of HIGH findings, and its clean line says nothing
+# about them.
 #
-# CRITICAL remains what fails, because these are third-party chart images this
+# CRITICAL is what fails, because these are third-party chart images this
 # repository cannot rebuild and a HIGH-gated schedule would be red permanently
-# for findings nobody here can close. But a passing line now carries its HIGH
+# for findings nobody here can close. But a passing line carries its HIGH
 # count, so "ok" cannot be read as "nothing found".
 #
 # Direction, stated because a flag is easy to mistake for a tightening: trivy's
