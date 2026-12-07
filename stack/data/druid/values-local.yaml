@@ -74,9 +74,6 @@ runtime: |-
   druid.server.https.trustStorePath=/opt/druid/conf/druid/cluster/tls/server-truststore.p12
   druid.server.https.trustStorePassword=changeit
   druid.server.https.validateHostnames=false
-  druid.server.https.sniHostCheck=false
-  druid.server.http.sniHostCheck=false
-  druid.server.http.sniRequired=false
   druid.client.https.keyStorePath=/opt/druid/conf/druid/cluster/tls/client-keystore.p12
   druid.client.https.keyStoreType=pkcs12
   druid.client.https.keyStorePassword=changeit
@@ -135,6 +132,12 @@ runtime: |-
   druid.emitter.prometheus.addHostAsLabel=true
   druid.emitter.prometheus.addServiceAsLabel=true
   druid.monitoring.monitors=["org.apache.druid.java.util.metrics.JvmMonitor","org.apache.druid.server.metrics.ServiceStatusMonitor"]
+
+  # ---- kx-local additions: Jetty's SNI host check ----
+  # Druid 36's Jetty checks that a request's Host is a name the server certificate carries,
+  # and answers 400 when it is not. The kubelet's HTTPS probes send the pod's IP, which
+  # kx-ds-druid-tls does not cover, so with the check on no Druid pod becomes ready.
+  druid.server.http.enforceStrictSNIHostChecking=false
 
   # ---- kx-local additions: SeaweedFS S3 endpoint ----
   druid.s3.endpoint.url=http://seaweedfs-all-in-one.seaweedfs.svc.cluster.local:8333
