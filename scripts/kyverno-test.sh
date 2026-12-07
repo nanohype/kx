@@ -63,7 +63,7 @@ printf '%s\n' "$out"
 
 # A load error is printed and the run carries on, so a policy file the CLI could
 # not read leaves only the rows that did not need it — and those can all pass.
-if printf '%s\n' "$out" | grep -q '^[[:space:]]*ERROR:'; then
+if grep -q '^[[:space:]]*ERROR:' <<<"$out"; then
   echo
   echo "FAIL  the CLI reported a load error above. Every row that needed what it"
   echo "      could not load is missing from the table, not failing in it."

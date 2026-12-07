@@ -50,7 +50,7 @@ require() { # description remedy kubectl-args...
   if err="$(kubectl --request-timeout=60s "$@" 2>&1 >/dev/null)"; then
     return 0
   fi
-  if printf '%s' "$err" | grep -qiE 'not found|NotFound'; then
+  if grep -qiE 'not found|NotFound' <<<"$err"; then
     echo "ERROR: ${what} is not installed. ${remedy}" >&2
   else
     echo "ERROR: could not determine whether ${what} is installed — kubectl said:" >&2
