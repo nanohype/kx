@@ -25,6 +25,7 @@ replaced as one thing.
 | [0015](0015-datapath-memory-limits-only.md) | The datapath carries a memory limit and no CPU limit |
 | [0016](0016-coredns-public-resolvers.md) | CoreDNS forwards external names to public resolvers |
 | [0017](0017-gates-share-one-library.md) | What the gates share is written once |
+| [0018](0018-seaweedfs-is-the-object-store.md) | SeaweedFS is the local object store |
 
 ## Writing one
 

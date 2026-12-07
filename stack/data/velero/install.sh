@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# velero — backup/restore. Same Velero as eks-gitops; backend swapped to in-cluster minio.
-# Requires the minio install to have completed first (Taskfile orders this).
+# velero — backup/restore. Same Velero as eks-gitops; backend swapped to the in-cluster
+# SeaweedFS. Requires the seaweedfs install to have completed first (Taskfile orders this).
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../../cluster/kubeconfig.sh

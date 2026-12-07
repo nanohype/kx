@@ -28,21 +28,22 @@ serviceAccounts:
   druid-broker:     { roleArn: "" }
   druid-msk-client: { roleArn: "" }
 
-# S3 bucket names point at the buckets the install.sh script provisions inside kx MinIO.
+# S3 bucket names point at the buckets stack/data/seaweedfs/values.yaml creates in the data
+# slice's SeaweedFS.
 s3:
   indexLogsBucket:   "druid-index-logs"
   deepStorageBucket: "druid-deep-storage"
   msqBucket:         "druid-msq"
 
-# Inject AWS SDK env vars so the druid-s3-extensions picks up MinIO creds via the default
+# Inject AWS SDK env vars so the druid-s3-extensions picks up SeaweedFS's local keys via the default
 # credential chain. AWS_REGION is already set by the chart's helper from .Values.region.
 extraEnv:
   - name: AWS_ACCESS_KEY_ID
-    value: minioadmin
+    value: kx-local
   - name: AWS_SECRET_ACCESS_KEY
-    value: minioadmin
+    value: kx-local-secret
 
-# Full runtime.properties — preserves the production config, adds the MinIO S3 endpoint block
+# Full runtime.properties — preserves the production config, adds the SeaweedFS S3 endpoint block
 # at the bottom (signed URLs, path-style addressing, http, signing region).
 runtime: |-
   # ---- production-faithful config (mirrors eks-gitops/catalog/druid/values.yaml) ----
@@ -140,8 +141,8 @@ runtime: |-
   druid.emitter.prometheus.addServiceAsLabel=true
   druid.monitoring.monitors=["org.apache.druid.java.util.metrics.JvmMonitor","org.apache.druid.server.metrics.ServiceStatusMonitor"]
 
-  # ---- kx-local additions: MinIO S3 endpoint ----
-  druid.s3.endpoint.url=http://minio.minio.svc.cluster.local:9000
+  # ---- kx-local additions: SeaweedFS S3 endpoint ----
+  druid.s3.endpoint.url=http://seaweedfs-all-in-one.seaweedfs.svc.cluster.local:8333
   druid.s3.endpoint.signingRegion=us-east-1
   druid.s3.enablePathStyleAccess=true
   druid.s3.protocol=http
