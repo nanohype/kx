@@ -1,6 +1,6 @@
-# One-off proof for following the eks-gitops catalog past 406a2be. Lives only on the
-# throwaway branch proof/catalog-follow and is never merged: CLAUDE.md keeps anything
-# that needs a running cluster out of CI.
+# One-off proof of the six chart pins kx takes from eks-gitops 1da9441, on a kind
+# cluster. Lives only on the throwaway branch proof/catalog-follow and is never merged:
+# CLAUDE.md keeps anything that needs a running cluster out of CI.
 name: proof catalog follow
 
 on:
@@ -12,44 +12,301 @@ permissions:
   contents: read
 
 jobs:
-  samples:
-    name: The operator's sample resources, at the sibling pin
+  proof:
+    name: The six moved charts, on kind
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 150
+    env:
+      KIND_VERSION: v0.33.0
+      TASK_VERSION: v3.55.0
+      KUBECTL_VERSION: v1.36.1
+      KUBECTL_SHA256: 629d3f410e09bf49b64ae7079f7f0bda1191efed311f7d37fdbab0ad5b0ec2b7
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: kx
           persist-credentials: false
 
-      - name: Read the sibling ref
-        id: sibling
+      - name: Read the catalog and sibling refs
+        id: refs
         run: |
-          ref="$(jq -r '.siblings["eks-agent-platform"].ref' kx/stack/upstream.json)"
-          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "sibling ref read as '$ref'"; exit 1; }
-          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          catalog="$(jq -r '.upstream.ref' kx/stack/upstream.json)"
+          sibling="$(jq -r '.siblings["eks-agent-platform"].ref' kx/stack/upstream.json)"
+          for r in "$catalog" "$sibling"; do
+            [[ "$r" =~ ^[0-9a-f]{40}$ ]] || { echo "ref read as '$r'"; exit 1; }
+          done
+          echo "catalog=$catalog" >> "$GITHUB_OUTPUT"
+          echo "sibling=$sibling" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the catalog at upstream.ref
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nanohype/eks-gitops
+          path: eks-gitops
+          ref: ${{ steps.refs.outputs.catalog }}
+          persist-credentials: false
+
+      - name: Check out eks-agent-platform beside kx, where the operator installer looks
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: nanohype/eks-agent-platform
           path: eks-agent-platform
-          ref: ${{ steps.sibling.outputs.ref }}
+          ref: ${{ steps.refs.outputs.sibling }}
           persist-credentials: false
 
-      - name: Where its Platform and ModelGateway samples live
-        working-directory: eks-agent-platform
+      - name: kx's pins match the catalog at upstream.ref
+        working-directory: kx
+        env:
+          EKS_GITOPS_DIR: ${{ github.workspace }}/eks-gitops
         run: |
-          git rev-parse HEAD
-          ls charts/operator/crds
-          echo "--- files declaring a Platform or a ModelGateway, outside the CRDs"
-          grep -rlE --include='*.yaml' --include='*.yml' '^kind: (Platform|ModelGateway|Tenant)$' . | grep -v '/crds/' | sort | head -40
-          echo "--- mentions of kx"
-          grep -rnE --include='*.md' 'kx|kind-kx|stack:ai-platform' . | head -30
-          for f in $(grep -rlE --include='*.yaml' '^kind: (Platform|ModelGateway)$' . | grep -v '/crds/' | grep -iE 'sample|example|blank|local|kind' | sort | head -8); do
-            echo "===== $f"; cat "$f"
+          pip install --quiet --timeout 60 --retries 3 --require-hashes -r .github/gate-requirements.txt
+          python3 scripts/mirror-check.py check
+
+      - name: Room for the images
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h / | tail -1
+
+      - uses: $/.github/actions/helm
+
+      - name: kind, task and kubectl at pinned releases
+        run: |
+          bin="$HOME/.local/bin"
+          mkdir -p "$bin"
+          # Module downloads are checked against the Go checksum database.
+          GOBIN="$bin" go install "sigs.k8s.io/kind@${KIND_VERSION}"
+          GOBIN="$bin" go install "github.com/go-task/task/v3/cmd/task@${TASK_VERSION}"
+          curl -sSfL --max-time 120 --retry 3 -o "$bin/kubectl" \
+            "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+          echo "${KUBECTL_SHA256}  $bin/kubectl" | sha256sum -c -
+          chmod +x "$bin/kubectl"
+          echo "$bin" >> "$GITHUB_PATH"
+
+      - name: task up
+        working-directory: kx
+        run: task up
+
+      - name: task stack:observability:enable
+        working-directory: kx
+        run: task stack:observability:enable
+
+      - name: loki, otel-collector and opencost are deployed at the new pins and ready
+        working-directory: kx
+        run: |
+          export KUBECONFIG="$PWD/.kube/config"
+          helm list -n monitoring
+          for want in loki-21.6.5 opentelemetry-collector-0.184.1 opencost-2.5.35; do
+            helm list -n monitoring -o json \
+              | jq -e --arg c "$want" 'any(.[]; .chart == $c and .status == "deployed")' >/dev/null \
+              || { echo "no deployed release of $want"; exit 1; }
           done
-          echo "--- ModelGateway spec, from the CRD"
-          f="$(grep -lE '^\s+kind: ModelGateway$' charts/operator/crds/*.yaml | head -1)"
-          echo "$f"; yq '.spec.versions[] | {"name": .name, "required": .schema.openAPIV3Schema.properties.spec.required, "props": (.schema.openAPIV3Schema.properties.spec.properties | keys)}' "$f"
-          f="$(grep -lE '^\s+kind: Platform$' charts/operator/crds/*.yaml | head -1)"
-          echo "$f"; yq '.spec.versions[] | {"name": .name, "required": .schema.openAPIV3Schema.properties.spec.required, "props": (.schema.openAPIV3Schema.properties.spec.properties | keys)}' "$f"
+          kubectl -n monitoring wait deploy --all --for=condition=Available --timeout=10m
+          for s in $(kubectl -n monitoring get sts -o name); do
+            kubectl -n monitoring rollout status "$s" --timeout=10m
+          done
+          kubectl -n monitoring get pods -o wide
+          kubectl -n monitoring get pods \
+            -o jsonpath='{range .items[*]}{range .spec.containers[*]}{.image}{"\n"}{end}{end}' | sort -u
+
+      - name: A log, a metric and a trace through the OTLP gateway, read back from Loki, Prometheus and Tempo
+        working-directory: kx
+        run: |
+          export KUBECONFIG="$PWD/.kube/config"
+          kubectl -n monitoring port-forward svc/telemetry 4318:4318 >/tmp/pf-otel.log 2>&1 &
+          kubectl -n monitoring port-forward svc/loki 3100:3100 >/tmp/pf-loki.log 2>&1 &
+          kubectl -n monitoring port-forward svc/kube-prometheus-stack-prometheus 9090:9090 >/tmp/pf-prom.log 2>&1 &
+          kubectl -n monitoring port-forward svc/tempo 3200:3200 >/tmp/pf-tempo.log 2>&1 &
+          for p in 4318 3100 9090 3200; do
+            for _ in $(seq 1 30); do nc -z 127.0.0.1 "$p" && break; sleep 1; done
+            nc -z 127.0.0.1 "$p" || { echo "nothing listening on $p"; cat /tmp/pf-*.log; exit 1; }
+          done
+
+          marker="kx-proof-${GITHUB_RUN_ID}"
+          now="$(date +%s%N)"
+          trace="$(openssl rand -hex 16)"
+          span="$(openssl rand -hex 8)"
+          resource='{"attributes":[{"key":"service.name","value":{"stringValue":"kx-proof"}}]}'
+          post() {
+            code="$(curl -sS -o /tmp/otlp.out -w '%{http_code}' --max-time 20 \
+              -H 'Content-Type: application/json' "http://127.0.0.1:4318/v1/$1" -d "$2")"
+            echo "POST /v1/$1 -> $code $(head -c 300 /tmp/otlp.out)"
+            [ "$code" = 200 ]
+          }
+          post logs "{\"resourceLogs\":[{\"resource\":$resource,\"scopeLogs\":[{\"logRecords\":[{\"timeUnixNano\":\"$now\",\"severityText\":\"INFO\",\"body\":{\"stringValue\":\"$marker\"}}]}]}]}"
+          post metrics "{\"resourceMetrics\":[{\"resource\":$resource,\"scopeMetrics\":[{\"metrics\":[{\"name\":\"kx_proof_marker\",\"gauge\":{\"dataPoints\":[{\"asInt\":\"1\",\"timeUnixNano\":\"$now\",\"attributes\":[{\"key\":\"run\",\"value\":{\"stringValue\":\"$GITHUB_RUN_ID\"}}]}]}}]}]}]}"
+          post traces "{\"resourceSpans\":[{\"resource\":$resource,\"scopeSpans\":[{\"spans\":[{\"traceId\":\"$trace\",\"spanId\":\"$span\",\"name\":\"kx-proof\",\"kind\":1,\"startTimeUnixNano\":\"$now\",\"endTimeUnixNano\":\"$((now + 1000000))\"}]}]}]}"
+
+          start="$(( $(date +%s) - 900 ))"
+          ok=
+          for _ in $(seq 1 36); do
+            out="$(curl -sS -G --max-time 20 http://127.0.0.1:3100/loki/api/v1/query_range \
+              --data-urlencode 'query={service_name="kx-proof"}' \
+              --data-urlencode "start=${start}000000000" || true)"
+            if grep -q "$marker" <<<"$out"; then ok=1; break; fi
+            sleep 5
+          done
+          [ -n "$ok" ] || { echo "Loki never returned $marker:"; head -c 2000 <<<"$out"; exit 1; }
+          echo "Loki returned the log line $marker"
+
+          ok=
+          for _ in $(seq 1 36); do
+            out="$(curl -sS -G --max-time 20 http://127.0.0.1:9090/api/v1/query \
+              --data-urlencode "query=kx_proof_marker{run=\"$GITHUB_RUN_ID\"}" || true)"
+            if jq -e '.data.result | length > 0' <<<"$out" >/dev/null 2>&1; then ok=1; break; fi
+            sleep 5
+          done
+          [ -n "$ok" ] || { echo "Prometheus never returned kx_proof_marker:"; head -c 2000 <<<"$out"; exit 1; }
+          echo "Prometheus returned $(jq -c '.data.result[0].metric' <<<"$out")"
+
+          ok=
+          for _ in $(seq 1 36); do
+            code="$(curl -sS -o /tmp/trace.out -w '%{http_code}' --max-time 20 \
+              -H 'Accept: application/json' "http://127.0.0.1:3200/api/traces/$trace" || true)"
+            if [ "$code" = 200 ] && grep -q kx-proof /tmp/trace.out; then ok=1; break; fi
+            sleep 5
+          done
+          [ -n "$ok" ] || { echo "Tempo never returned trace $trace (last $code)"; head -c 2000 /tmp/trace.out; exit 1; }
+          echo "Tempo returned trace $trace"
+
+      - name: OpenCost answers its allocation API from Prometheus
+        working-directory: kx
+        run: |
+          export KUBECONFIG="$PWD/.kube/config"
+          svc="$(kubectl -n monitoring get svc -l app.kubernetes.io/name=opencost -o jsonpath='{.items[0].metadata.name}')"
+          kubectl -n monitoring get svc "$svc"
+          kubectl -n monitoring port-forward "svc/$svc" 9003:9003 >/tmp/pf-opencost.log 2>&1 &
+          for _ in $(seq 1 30); do nc -z 127.0.0.1 9003 && break; sleep 1; done
+          ok=
+          for _ in $(seq 1 24); do
+            code="$(curl -sS -o /tmp/oc.out -w '%{http_code}' --max-time 30 \
+              'http://127.0.0.1:9003/allocation/compute?window=10m' || true)"
+            if [ "$code" = 200 ] && jq -e '.code == 200' /tmp/oc.out >/dev/null 2>&1; then ok=1; break; fi
+            sleep 10
+          done
+          head -c 600 /tmp/oc.out; echo
+          [ -n "$ok" ] || { echo "OpenCost's allocation API never answered 200 (last $code)"; exit 1; }
+
+      - name: task stack:argo-platform:enable
+        working-directory: kx
+        run: task stack:argo-platform:enable
+
+      - name: A workflow runs to Succeeded on argo-workflows 2.0.20
+        working-directory: kx
+        run: |
+          export KUBECONFIG="$PWD/.kube/config"
+          helm list -n argo
+          helm list -n argo -o json \
+            | jq -e 'any(.[]; .chart == "argo-workflows-2.0.20" and .status == "deployed")' >/dev/null \
+            || { echo "no deployed argo-workflows-2.0.20"; exit 1; }
+          kubectl -n argo get deploy \
+            -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.template.spec.containers[0].image}{"\n"}{end}'
+          kubectl get crd workflows.argoproj.io workflowtaskresults.argoproj.io
+          kubectl -n argo create serviceaccount kx-proof
+          kubectl -n argo create role kx-proof-executor --verb=create,patch \
+            --resource=workflowtaskresults.argoproj.io
+          kubectl -n argo create rolebinding kx-proof-executor --role=kx-proof-executor \
+            --serviceaccount=argo:kx-proof
+          kubectl -n argo create -f - <<'EOF'
+          apiVersion: argoproj.io/v1alpha1
+          kind: Workflow
+          metadata:
+            name: kx-proof
+          spec:
+            serviceAccountName: kx-proof
+            entrypoint: main
+            templates:
+              - name: main
+                container:
+                  image: busybox:1.37
+                  command: [sh, -c, "echo kx-proof"]
+          EOF
+          if ! kubectl -n argo wait workflow/kx-proof --for=jsonpath='{.status.phase}'=Succeeded --timeout=8m; then
+            kubectl -n argo get workflow kx-proof -o yaml | tail -60
+            kubectl -n argo get pods -o wide
+            exit 1
+          fi
+          kubectl -n argo get workflow kx-proof
+          kubectl -n argo logs -l workflows.argoproj.io/workflow=kx-proof -c main --tail=5
+
+      - name: task stack:ai-platform:enable
+        working-directory: kx
+        run: task stack:ai-platform:enable
+
+      - name: Envoy AI Gateway v1.3.0 runs, and its GatewayClass is accepted
+        working-directory: kx
+        run: |
+          export KUBECONFIG="$PWD/.kube/config"
+          helm list -n envoy-gateway-system
+          for want in ai-gateway-crds-helm-1.3.0 ai-gateway-helm-1.3.0; do
+            helm list -n envoy-gateway-system -o json \
+              | jq -e --arg c "$want" 'any(.[]; .chart == $c and .status == "deployed")' >/dev/null \
+              || { echo "no deployed release of $want"; exit 1; }
+          done
+          kubectl -n envoy-gateway-system get deploy \
+            -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.template.spec.containers[0].image}{"\n"}{end}'
+          kubectl -n envoy-gateway-system get deploy -o json \
+            | jq -e 'any(.items[].spec.template.spec.containers[]; .image == "docker.io/envoyproxy/ai-gateway-controller:v1.3.0")' >/dev/null \
+            || { echo "no Deployment runs ai-gateway-controller:v1.3.0"; exit 1; }
+          kubectl wait gatewayclass/envoy-ai-gateway --for=condition=Accepted --timeout=5m
+
+      - name: The operator's blank tenant reconciles through AI Gateway v1.3.0 to a gateway that answers
+        working-directory: kx
+        run: |
+          export KUBECONFIG="$PWD/.kube/config"
+          # The example without its AgentFleet and EvalSuite: the fleet's image is a
+          # placeholder no registry serves, and neither one is part of the gateway.
+          yq 'select(.kind == "Tenant" or .kind == "Platform" or .kind == "BudgetPolicy" or .kind == "ModelGateway")' \
+            ../eks-agent-platform/examples/blank-tenant/platform.yaml | kubectl apply -f -
+          kubectl -n eks-agent-platform wait platform/blank --for=jsonpath='{.status.phase}'=Ready --timeout=10m || true
+          kubectl -n eks-agent-platform get platform,modelgateway -o wide
+
+          ns=tenants-blank
+          for _ in $(seq 1 60); do [ -n "$(kubectl -n "$ns" get gateway -o name 2>/dev/null)" ] && break; sleep 5; done
+          kubectl -n "$ns" get gateway,aigatewayroute,aiservicebackend,backendsecuritypolicy -o wide
+          kubectl -n "$ns" wait gateway --all --for=condition=Programmed --timeout=10m
+          kubectl -n "$ns" get aigatewayroute -o json \
+            | jq -r '.items[] | "\(.metadata.name): \([.status.conditions[]? | "\(.type)=\(.status)"] | join(","))"'
+          kubectl -n "$ns" get aigatewayroute -o json \
+            | jq -e '.items | length > 0 and all(.[]; any(.status.conditions[]?; .type == "Accepted" and .status == "True"))' >/dev/null \
+            || { echo "an AIGatewayRoute is not Accepted"; kubectl -n "$ns" get aigatewayroute -o yaml | tail -80; exit 1; }
+
+          sel=app.kubernetes.io/managed-by=envoy-gateway
+          for _ in $(seq 1 60); do [ -n "$(kubectl -n "$ns" get pods -l "$sel" -o name 2>/dev/null)" ] && break; sleep 5; done
+          kubectl -n "$ns" wait pod -l "$sel" --for=condition=Ready --timeout=10m
+          kubectl -n "$ns" get pods -l "$sel" -o json \
+            | jq -r '.items[] | .metadata.name as $p | (.spec.initContainers // [])[] | "\($p) init \(.name) \(.image) restartPolicy=\(.restartPolicy // "-")"'
+          kubectl -n "$ns" get pods -l "$sel" -o json \
+            | jq -e '.items | length > 0 and all(.[]; any((.spec.initContainers // [])[]; .name == "ai-gateway-extproc" and .restartPolicy == "Always"))' >/dev/null \
+            || { echo "a gateway pod runs no ai-gateway-extproc sidecar"; exit 1; }
+
+          # No credential is configured, so the upstream call cannot be signed; what this
+          # shows is that a request reaches the gateway and is answered there.
+          kubectl -n "$ns" get svc
+          kubectl -n "$ns" port-forward svc/blank-gateway 8080:8080 >/tmp/pf-gw.log 2>&1 &
+          for _ in $(seq 1 30); do nc -z 127.0.0.1 8080 && break; sleep 1; done
+          code="$(curl -sS -o /tmp/gw.out -w '%{http_code}' --max-time 60 -H 'Content-Type: application/json' \
+            http://127.0.0.1:8080/anthropic/v1/messages \
+            -d '{"model":"us.anthropic.claude-sonnet-5","max_tokens":8,"messages":[{"role":"user","content":"ping"}]}' || true)"
+          echo "POST /anthropic/v1/messages -> $code"
+          head -c 800 /tmp/gw.out; echo
+          [ "$code" != 000 ] || { echo "the gateway did not answer"; cat /tmp/pf-gw.log; exit 1; }
+
+      - name: What the cluster held
+        if: always()
+        working-directory: kx
+        run: |
+          export KUBECONFIG="$PWD/.kube/config"
+          helm list -A || true
+          kubectl get pods -A -o wide || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -80 || true
+          kubectl get tenant -o wide || true
+          kubectl -n eks-agent-platform get platform,modelgateway,budgetpolicy -o yaml | tail -150 || true
+          kubectl -n tenants-blank get all,gateway,aigatewayroute,aiservicebackend,backendsecuritypolicy -o wide || true
+          kubectl -n envoy-gateway-system logs deploy/ai-gateway-controller --tail=80 || true
+          kubectl -n envoy-gateway-system logs deploy/envoy-gateway --tail=60 || true
+          kubectl -n eks-agent-platform logs deploy/eks-agent-platform-operator --tail=80 || true
+          for p in $(kubectl get pods -A --field-selector=status.phase!=Running,status.phase!=Succeeded \
+              -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{"\n"}{end}' 2>/dev/null); do
+            echo "===== $p"
+            kubectl -n "${p%%/*}" describe pod "${p#*/}" | tail -30 || true
+          done
