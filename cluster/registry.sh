@@ -34,7 +34,7 @@ elif [ "$(deadline 60 docker inspect -f '{{.State.Running}}' "${REG_NAME}")" != 
 fi
 
 # Connect the registry to the kind network so nodes can reach it by name.
-if ! deadline 60 docker network inspect kind 2>/dev/null | grep -q "\"Name\": \"${REG_NAME}\""; then
+if ! grep -q "\"Name\": \"${REG_NAME}\"" < <(deadline 60 docker network inspect kind 2>/dev/null); then
   deadline 60 docker network connect "kind" "${REG_NAME}" 2>/dev/null || true
 fi
 

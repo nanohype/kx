@@ -50,9 +50,8 @@ EOF
 # cluster has no CNI yet (cilium is installed by stack:core), so coredns pods are Pending
 # and a rollout-restart would block forever. The coredns reload plugin in the Corefile
 # above will pick up ConfigMap changes automatically once the pods do come up.
-if kubectl --request-timeout=60s -n kube-system get pods -l k8s-app=kube-dns \
-     -o jsonpath='{.items[*].status.conditions[?(@.type=="Ready")].status}' 2>/dev/null \
-     | grep -q "True"; then
+if grep -q "True" < <(kubectl --request-timeout=60s -n kube-system get pods -l k8s-app=kube-dns \
+     -o jsonpath='{.items[*].status.conditions[?(@.type=="Ready")].status}' 2>/dev/null); then
   kubectl --request-timeout=60s -n kube-system rollout restart deployment/coredns
   kubectl --request-timeout=60s -n kube-system rollout status  deployment/coredns --timeout=60s
   echo "coredns: rolled with new Corefile (external DNS → 1.1.1.1 + 8.8.8.8)"
