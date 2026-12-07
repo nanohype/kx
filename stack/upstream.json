@@ -61,9 +61,9 @@
       "reason": "In-cluster Postgres standing in for the Aurora clusters the tenant-substrate module provisions. A tenant declaring a relational datastore gets RDS upstream and a CNPG cluster here."
     },
     {
-      "chart": "minio",
+      "chart": "seaweedfs",
       "kind": "kx-only",
-      "reason": "S3-compatible object storage standing in for S3, including as velero's backup target — same Velero chart on both sides, different backend."
+      "reason": "S3-compatible object storage standing in for S3, as velero's backup target and Druid's deep storage — same Velero and Druid charts on both sides, different backend."
     },
     {
       "chart": "nats",

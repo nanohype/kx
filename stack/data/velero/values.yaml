@@ -1,5 +1,6 @@
 # velero for kx
-# Same Velero CLI/CRDs eks-gitops uses; locally the backup target is minio rather than S3.
+# Same Velero CLI/CRDs eks-gitops uses; locally the backup target is the data slice's
+# SeaweedFS rather than S3, which creates the velero bucket (stack/data/seaweedfs/values.yaml).
 # Run `velero backup create test --include-namespaces my-project` after install.
 
 initContainers:
@@ -17,7 +18,7 @@ configuration:
       config:
         region: us-east-1
         s3ForcePathStyle: "true"
-        s3Url: http://minio.minio.svc.cluster.local:9000
+        s3Url: http://seaweedfs-all-in-one.seaweedfs.svc.cluster.local:8333
   volumeSnapshotLocation:
     - name: default
       provider: aws
@@ -29,8 +30,8 @@ credentials:
   secretContents:
     cloud: |
       [default]
-      aws_access_key_id = minioadmin
-      aws_secret_access_key = minioadmin
+      aws_access_key_id = kx-local
+      aws_secret_access_key = kx-local-secret
 
 deployNodeAgent: true
 

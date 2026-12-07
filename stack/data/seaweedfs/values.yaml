@@ -1,0 +1,59 @@
+# seaweedfs for kx
+# S3-compatible object storage: velero's backup target, Druid's deep storage,
+# and available to any project that needs S3 semantics locally (replaces what
+# S3 buckets do in eks-gitops).
+#
+# S3 endpoint: http://seaweedfs-all-in-one.seaweedfs.svc.cluster.local:8333,
+# path-style, signed with the s3.credentials below.
+
+# Master, volume server, filer and S3 gateway in one pod, on an emptyDir. The
+# chart's default shape runs them as three StatefulSets that write hostPath
+# directories on the node, which outlive an uninstall; one pod serves a single
+# node, and its data goes with it. A pod the cluster recreates comes back
+# empty, and `task stack:data:enable` creates the buckets again.
+allInOne:
+  enabled: true
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+  s3:
+    enabled: true
+    enableAuth: true
+    # Created by the chart's post-install hook, which skips a bucket that
+    # exists. velero is the data slice's backup target. The druid-* three are
+    # the deep storage, task-log and MSQ buckets stack/data/druid/values-local.yaml
+    # names, created here so Druid's install needs no S3 client of its own.
+    createBuckets:
+      - name: velero
+      - name: druid-deep-storage
+      - name: druid-index-logs
+      - name: druid-msq
+
+# allInOne runs these; left on, the chart would run each a second time as its
+# own workload.
+master:
+  enabled: false
+volume:
+  enabled: false
+filer:
+  enabled: false
+
+# The S3 identity velero and Druid sign with, the same pair in their values.
+# Defensible only because nothing publishes this service: it has no ingress
+# and no host port, so it is reached in-cluster or through a port-forward the
+# operator starts. Publish it and these become a credential on the local
+# network — change them in the same edit, not after it.
+s3:
+  credentials:
+    admin:
+      accessKey: kx-local
+      secretKey: kx-local-secret
+
+global:
+  seaweedfs:
+    # No SeaweedFS binary calls the Kubernetes API, and the all-in-one pod does
+    # not run as the ServiceAccount this ClusterRole would bind: the chart's own
+    # notes call it a leftover no component exercises. Left on, it grants pod
+    # create, update and delete in every namespace for nothing.
+    createClusterRole: false

@@ -106,11 +106,6 @@
       "description": "Metrics Server is a scalable, efficient source of container resource metrics for Kubernetes built-in autoscaling pipelines.",
       "deprecated": false
     },
-    "minio": {
-      "repo": "https://charts.min.io/",
-      "description": "High Performance Object Storage",
-      "deprecated": false
-    },
     "nats": {
       "repo": "https://nats-io.github.io/k8s/helm/charts/",
       "description": "A Helm chart for the NATS.io High Speed Cloud Native Distributed Communications Technology.",
@@ -134,6 +129,11 @@
     "reloader": {
       "repo": "https://stakater.github.io/stakater-charts",
       "description": "Reloader chart that runs on kubernetes",
+      "deprecated": false
+    },
+    "seaweedfs": {
+      "repo": "https://seaweedfs.github.io/seaweedfs/helm",
+      "description": "SeaweedFS",
       "deprecated": false
     },
     "tempo": {
