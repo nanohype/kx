@@ -96,11 +96,9 @@ yaml.SafeLoader.add_constructor(
 # got.
 FLOATING = {"latest", "main", "master", "stable", "edge", "dev", "nightly"}
 
-# Scanned at both tiers, failed on one. The threshold hides a great deal:
-# measured on three pinned images, CRITICAL-only reported 2, 0 and 2 where
-# HIGH+CRITICAL reported 42, 8 and 108, so a CRITICAL-only scan prints "ok" for
-# an image carrying eight HIGH findings and its clean line says nothing about
-# them.
+# Scanned at both tiers, failed on one. A CRITICAL-only scan prints "ok" for an
+# image carrying any number of HIGH findings, and its clean line says nothing
+# about them.
 #
 # CRITICAL is what fails, because these are third-party chart images this
 # repository cannot rebuild and a HIGH-gated schedule would be red permanently
