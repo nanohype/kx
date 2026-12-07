@@ -1,11 +1,9 @@
 # kx overrides for the eks-gitops Druid chart.
 # Merged ON TOP OF the sibling checkout's eks-gitops/catalog/druid/values.yaml at install
 # time (see install.sh; override the path via KX_DRUID_CHART_VALUES).
-# The upstream chart is used unmodified. Most of what follows is a local delta.
-# The runtime strings are not: helm replaces a string value rather than merging
-# it, so each one replaces the catalog's whole. The top-level one restates the
-# catalog's with kx's lines added, and the router's, broker's and historical's
-# are laptop-sized sets, as the comment above each says.
+# The upstream chart is used unmodified, and what follows is local: deltas from the
+# catalog's values, the lines kx adds to its common runtime string, and the router's,
+# broker's and historical's laptop-sized runtime strings, which replace the catalog's.
 
 # Naming — release "ds", hostedId "kx" → resources like `kx-ds-druid-{component}`.
 # (helpers concat `hostedId-Release.Name` for the name root.)
@@ -38,108 +36,20 @@ extraEnv:
   - name: AWS_SECRET_ACCESS_KEY
     value: kx-local-secret
 
-# Full runtime.properties — preserves the production config, adds the SeaweedFS S3 endpoint block
-# at the bottom (signed URLs, path-style addressing, http, signing region).
+# The lines kx adds to the catalog's common runtime string. install.sh composes them
+# onto it with runtime-values.py, because helm would otherwise replace the catalog's
+# string with these alone. A property set here overrides the catalog's.
 runtime: |-
-  # ---- production-faithful config (mirrors eks-gitops/catalog/druid/values.yaml) ----
-  druid.startup.logging.logProperties=true
-  druid.server.hiddenProperties=["druid.s3.accessKey","druid.s3.secretKey","druid.metadata.storage.connector.password","password","key","token","pwd"]
-
+  # Without the catalog's druid-aws-rds-extensions: the metadata store here is the CNPG
+  # cluster pre-install/postgres.yaml creates, not RDS.
   druid.extensions.loadList=["simple-client-sslcontext","druid-basic-security","druid-s3-extensions","postgresql-metadata-storage","druid-kafka-indexing-service","prometheus-emitter","druid-kubernetes-extensions","druid-kubernetes-overlord-extensions"]
 
-  druid.auth.authenticatorChain=["authn-druid-v1"]
-  druid.auth.authenticator.authn-druid-v1.type=basic
-  druid.auth.authorizer.authz-druid-v1.type=basic
-  druid.auth.authenticator.authn-druid-v1.skipOnFailure=false
-  druid.auth.authenticator.authn-druid-v1.credentialsValidator.type=metadata
-  druid.auth.authenticator.authn-druid-v1.authorizerName=authz-druid-v1
-  druid.escalator.type=basic
-  druid.escalator.authorizerName=authz-druid-v1
-  druid.auth.authorizers=["authz-druid-v1"]
-  druid.auth.authenticator.authn-druid-v1.initialAdminPassword=${env:DRUID_ADMIN_PASSWORD}
-  druid.escalator.internalClientUsername=${env:DRUID_SYSTEM_USERNAME}
-  druid.escalator.internalClientPassword=${env:DRUID_SYSTEM_PASSWORD}
-  druid.auth.authenticator.authn-druid-v1.initialInternalClientPassword=${env:DRUID_SYSTEM_PASSWORD}
-
-  druid.enableTlsPort=true
-  druid.enablePlaintextPort=false
-  druid.server.https.keyStorePath=/opt/druid/conf/druid/cluster/tls/server-keystore.p12
-  druid.server.https.keyStoreType=pkcs12
-  druid.server.https.keyManagerPassword=changeit
-  druid.server.https.keyStorePassword=changeit
-  druid.server.https.reloadSslContext=true
-  druid.server.https.reloadSslContextSeconds=180
-  druid.server.https.requestClientCertificate=true
-  druid.server.https.trustStoreType=pkcs12
-  druid.server.https.trustStorePath=/opt/druid/conf/druid/cluster/tls/server-truststore.p12
-  druid.server.https.trustStorePassword=changeit
-  druid.server.https.validateHostnames=false
-  druid.client.https.keyStorePath=/opt/druid/conf/druid/cluster/tls/client-keystore.p12
-  druid.client.https.keyStoreType=pkcs12
-  druid.client.https.keyStorePassword=changeit
-  druid.client.https.keyManagerPassword=changeit
-  druid.client.https.validateHostnames=false
-  druid.client.https.protocol=TLSv1.2
-  druid.client.https.trustStoreType=pkcs12
-  druid.client.https.trustStorePath=/opt/druid/conf/druid/cluster/tls/client-truststore.p12
-  druid.client.https.trustStorePassword=changeit
-
-  druid.discovery.type=k8s
-  druid.zk.service.enabled=false
-  druid.discovery.k8s.clusterIdentifier=${env:DRUID_CLUSTER_ID}
-  druid.serverview.type=http
-  druid.indexer.runner.type=httpRemote
-
-  druid.indexer.logs.type=s3
-  druid.indexer.logs.disableAcl=true
-  druid.indexer.logs.s3Prefix=druid/indexing-logs
-  druid.indexer.logs.s3Bucket=${env:DRUID_S3_INDEXLOGS_BUCKET}
-
-  druid.metadata.storage.type=postgresql
-  druid.metadata.storage.connector.user=${env:DRUID_METADATA_STORAGE_USERNAME}
-  druid.metadata.storage.connector.password=${env:DRUID_METADATA_STORAGE_PASSWORD}
-  druid.metadata.storage.connector.connectURI=${env:DRUID_METADATA_STORAGE_CONNECT_URI}
-  druid.metadata.storage.connector.createTables=true
-  druid.metadata.storage.tables.base=druid
-  druid.metadata.storage.tables.audit=druid_audit
-  druid.metadata.storage.tables.dataSource=druid_data_source
-  druid.metadata.storage.tables.pendingSegments=druid_pending_segments
-  druid.metadata.storage.tables.segments=druid_segments
-  druid.metadata.storage.tables.rules=druid_rules
-  druid.metadata.storage.tables.config=druid_config
-  druid.metadata.storage.tables.tasks=druid_tasks
-  druid.metadata.storage.tables.taskLog=druid_task_logs
-  druid.metadata.storage.tables.taskLock=druid_task_locks
-  druid.metadata.storage.tables.supervisors=druid_supervisors
-
-  druid.storage.type=s3
-  druid.storage.disableAcl=true
-  druid.storage.baseKey=druid/segments
-  druid.storage.bucket=${env:DRUID_S3_DEEPSTORAGE_BUCKET}
-
-  druid.msq.intermediate.storage.enable=true
-  druid.msq.intermediate.storage.tempDir=/var/druid/msq
-  druid.msq.intermediate.storage.cleaner.enabled=true
-  druid.msq.intermediate.storage.type=s3
-  druid.msq.intermediate.storage.prefix=druid/msq
-  druid.msq.intermediate.storage.bucket=${env:DRUID_S3_MSQ_BUCKET}
-
-  druid.emitter=composing
-  druid.emitter.logging.logLevel=debug
-  druid.emitter.composing.emitters=["logging","prometheus"]
-  druid.emitter.prometheus.port=9000
-  druid.emitter.prometheus.strategy=exporter
-  druid.emitter.prometheus.addHostAsLabel=true
-  druid.emitter.prometheus.addServiceAsLabel=true
-  druid.monitoring.monitors=["org.apache.druid.java.util.metrics.JvmMonitor","org.apache.druid.server.metrics.ServiceStatusMonitor"]
-
-  # ---- kx-local additions: Jetty's SNI host check ----
-  # Druid 36's Jetty checks that a request's Host is a name the server certificate carries,
-  # and answers 400 when it is not. The kubelet's HTTPS probes send the pod's IP, which
-  # kx-ds-druid-tls does not cover, so with the check on no Druid pod becomes ready.
+  # Jetty's SNI host check off. Druid's Jetty answers 400 to a request whose Host is not a
+  # name the server certificate carries, and the kubelet's HTTPS probes send the pod's IP,
+  # which kx-ds-druid-tls does not cover, so with the check on no Druid pod becomes ready.
   druid.server.http.enforceStrictSNIHostChecking=false
 
-  # ---- kx-local additions: SeaweedFS S3 endpoint ----
+  # SeaweedFS as the S3 endpoint: signed requests, path-style addressing, plain http.
   druid.s3.endpoint.url=http://seaweedfs-all-in-one.seaweedfs.svc.cluster.local:8333
   druid.s3.endpoint.signingRegion=us-east-1
   druid.s3.enablePathStyleAccess=true
