@@ -13,11 +13,6 @@ environment: "local"
 account: "000000000000"
 alias: "local"
 
-# Pin the chart's appVersion to Druid 36 (matches the production image).
-image:
-  uri: apache/druid:36.0.0
-  pullPolicy: IfNotPresent
-
 # Empty roleArns — chart's serviceaccount.yaml has an `if .roleArn` guard so SAs render
 # without the IRSA annotation. Local SAs are good enough.
 serviceAccounts:
