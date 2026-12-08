@@ -46,7 +46,9 @@ done
 echo "== Hubble Relay reaches every node's Hubble server over mTLS"
 nodes="$(kubectl get nodes --no-headers | wc -l)"
 agent="$(kubectl "${ks[@]}" get pods -l k8s-app=cilium -o name | head -1)"
-relay=hubble-relay.kube-system.svc.cluster.local:80
+# The agent runs on the host network, whose resolver does not know cluster names, so
+# Relay is addressed by its ClusterIP, which the agent's socket load balancing serves.
+relay="$(kubectl "${ks[@]}" get svc hubble-relay -o jsonpath='{.spec.clusterIP}'):80"
 ok=
 for _ in $(seq 1 30); do
   out="$(kubectl "${ks[@]}" exec "$agent" -c cilium-agent -- hubble status --server "$relay" 2>&1 || true)"
