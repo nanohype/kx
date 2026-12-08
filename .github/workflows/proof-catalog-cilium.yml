@@ -1,6 +1,7 @@
-# One-off proof for following the eks-gitops catalog to Cilium 1.20. Lives only on the
-# throwaway branch proof/catalog-cilium and is never merged: CLAUDE.md keeps anything
-# that needs a running cluster out of CI.
+# One-off proof of Cilium 1.20.5 with Hubble's certificates from certgen, on kind: a new
+# cluster, and a cluster brought up on main's Cilium 1.19.6 and upgraded in place. Lives
+# only on the throwaway branch proof/catalog-cilium and is never merged: CLAUDE.md keeps
+# anything that needs a running cluster out of CI.
 name: proof catalog cilium
 
 on:
@@ -11,46 +12,127 @@ on:
 permissions:
   contents: read
 
+env:
+  KIND_VERSION: v0.33.0
+  TASK_VERSION: v3.55.0
+  KUBECTL_VERSION: v1.36.1
+  KUBECTL_SHA256: 629d3f410e09bf49b64ae7079f7f0bda1191efed311f7d37fdbab0ad5b0ec2b7
+  # main when the follow branched, still on Cilium 1.19.6 and the helm method.
+  BASE: f4eac76b3768cc3064753e107dba21c44020c066
+
 jobs:
-  resolve:
-    name: The catalog's default branch, against the pin
+  fresh:
+    name: A new cluster on Cilium 1.20.5
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: kx
           persist-credentials: false
 
-      - name: Check out the catalog at its default branch, with history
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Room for the images
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h / | tail -1
+
+      - uses: $/.github/actions/helm
+
+      - name: kind, task and kubectl at pinned releases
+        run: |
+          bin="$HOME/.local/bin"
+          mkdir -p "$bin"
+          # Module downloads are checked against the Go checksum database.
+          GOBIN="$bin" go install "sigs.k8s.io/kind@${KIND_VERSION}"
+          GOBIN="$bin" go install "github.com/go-task/task/v3/cmd/task@${TASK_VERSION}"
+          curl -sSfL --max-time 120 --retry 3 -o "$bin/kubectl" \
+            "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+          echo "${KUBECTL_SHA256}  $bin/kubectl" | sha256sum -c -
+          chmod +x "$bin/kubectl"
+          echo "$bin" >> "$GITHUB_PATH"
+
+      - name: task up
+        working-directory: kx
+        run: task up
+
+      - name: Cilium 1.20.5, Hubble through certgen, a Gateway and an Ingress
+        working-directory: kx
+        run: bash .github/proof/cilium-checks.sh v1.20.5 cronJob full
+
+      - name: What the cluster held
+        if: always()
+        working-directory: kx
+        run: |
+          export KUBECONFIG="$PWD/.kube/config"
+          helm list -A || true
+          kubectl get pods -A -o wide || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -60 || true
+          kubectl -n kube-system get jobs,cronjobs,secrets -o wide || true
+          kubectl -n kube-system logs deploy/hubble-relay --tail=60 || true
+          kubectl -n kube-system logs deploy/cilium-operator --tail=60 || true
+
+  upgrade:
+    name: A cluster on main's Cilium 1.19.6, upgraded in place
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: nanohype/eks-gitops
-          path: eks-gitops
-          fetch-depth: 0
+          path: kx
           persist-credentials: false
 
-      - name: What moved since the pin, and every change that touches Cilium
-        run: |
-          pin="$(jq -r '.upstream.ref' kx/stack/upstream.json)"
-          echo "pin  $pin"
-          echo "head $(git -C eks-gitops rev-parse HEAD)"
-          git -C eks-gitops log --format='%H %s' "${pin}..HEAD"
-          git -C eks-gitops diff --stat "$pin" HEAD
-          mapfile -t files < <(git -C eks-gitops diff --name-only "$pin" HEAD)
-          cilium=()
-          for f in "${files[@]}"; do
-            if [ -f "eks-gitops/$f" ] && grep -qi cilium "eks-gitops/$f"; then cilium+=("$f"); fi
-          done
-          echo "--- files that changed and mention cilium: ${cilium[*]:-none}"
-          [ "${#cilium[@]}" -eq 0 ] || git -C eks-gitops diff "$pin" HEAD -- "${cilium[@]}" | head -1500
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: kx-main
+          ref: ${{ env.BASE }}
+          persist-credentials: false
 
-      - name: sync, then check, at that head
-        working-directory: kx
-        env:
-          EKS_GITOPS_DIR: ${{ github.workspace }}/eks-gitops
+      - name: Room for the images
         run: |
-          pip install --quiet --timeout 60 --retries 3 --require-hashes -r .github/gate-requirements.txt
-          python3 scripts/mirror-check.py sync
-          git diff
-          python3 scripts/mirror-check.py check
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h / | tail -1
+
+      - uses: $/.github/actions/helm
+
+      - name: kind, task and kubectl at pinned releases
+        run: |
+          bin="$HOME/.local/bin"
+          mkdir -p "$bin"
+          # Module downloads are checked against the Go checksum database.
+          GOBIN="$bin" go install "sigs.k8s.io/kind@${KIND_VERSION}"
+          GOBIN="$bin" go install "github.com/go-task/task/v3/cmd/task@${TASK_VERSION}"
+          curl -sSfL --max-time 120 --retry 3 -o "$bin/kubectl" \
+            "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+          echo "${KUBECTL_SHA256}  $bin/kubectl" | sha256sum -c -
+          chmod +x "$bin/kubectl"
+          echo "$bin" >> "$GITHUB_PATH"
+
+      - name: task up on main
+        working-directory: kx-main
+        run: task up
+
+      - name: Before, Cilium 1.19.6 with Hubble's certificates from the helm release
+        working-directory: kx-main
+        run: bash "$GITHUB_WORKSPACE/kx/.github/proof/cilium-checks.sh" v1.19.6 helm hubble
+
+      - name: task up on the follow, which upgrades Cilium in place
+        working-directory: kx
+        run: task up
+
+      - name: After, Cilium 1.20.5, Hubble through certgen, a Gateway and an Ingress
+        working-directory: kx
+        run: bash .github/proof/cilium-checks.sh v1.20.5 cronJob full
+
+      - name: What the cluster held
+        if: always()
+        working-directory: kx
+        run: |
+          export KUBECONFIG="$PWD/.kube/config"
+          [ -s "$KUBECONFIG" ] || export KUBECONFIG="$GITHUB_WORKSPACE/kx-main/.kube/config"
+          helm list -A || true
+          helm -n kube-system history cilium || true
+          kubectl get pods -A -o wide || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -60 || true
+          kubectl -n kube-system get jobs,cronjobs,secrets -o wide || true
+          kubectl -n kube-system logs deploy/hubble-relay --tail=60 || true
+          kubectl -n kube-system logs deploy/cilium-operator --tail=60 || true
