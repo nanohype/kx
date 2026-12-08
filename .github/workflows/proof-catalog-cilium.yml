@@ -1,0 +1,56 @@
+# One-off proof for following the eks-gitops catalog to Cilium 1.20. Lives only on the
+# throwaway branch proof/catalog-cilium and is never merged: CLAUDE.md keeps anything
+# that needs a running cluster out of CI.
+name: proof catalog cilium
+
+on:
+  push:
+    branches:
+      - proof/catalog-cilium
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    name: The catalog's default branch, against the pin
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: kx
+          persist-credentials: false
+
+      - name: Check out the catalog at its default branch, with history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nanohype/eks-gitops
+          path: eks-gitops
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: What moved since the pin, and every change that touches Cilium
+        run: |
+          pin="$(jq -r '.upstream.ref' kx/stack/upstream.json)"
+          echo "pin  $pin"
+          echo "head $(git -C eks-gitops rev-parse HEAD)"
+          git -C eks-gitops log --format='%H %s' "${pin}..HEAD"
+          git -C eks-gitops diff --stat "$pin" HEAD
+          mapfile -t files < <(git -C eks-gitops diff --name-only "$pin" HEAD)
+          cilium=()
+          for f in "${files[@]}"; do
+            if [ -f "eks-gitops/$f" ] && grep -qi cilium "eks-gitops/$f"; then cilium+=("$f"); fi
+          done
+          echo "--- files that changed and mention cilium: ${cilium[*]:-none}"
+          [ "${#cilium[@]}" -eq 0 ] || git -C eks-gitops diff "$pin" HEAD -- "${cilium[@]}" | head -1500
+
+      - name: sync, then check, at that head
+        working-directory: kx
+        env:
+          EKS_GITOPS_DIR: ${{ github.workspace }}/eks-gitops
+        run: |
+          pip install --quiet --timeout 60 --retries 3 --require-hashes -r .github/gate-requirements.txt
+          python3 scripts/mirror-check.py sync
+          git diff
+          python3 scripts/mirror-check.py check
