@@ -39,7 +39,7 @@ kubectl --request-timeout=60s delete namespace ingress-nginx --ignore-not-found 
 
 deadline 900 helm upgrade --install cilium cilium/cilium \
   --namespace kube-system \
-  --version 1.19.6 \
+  --version 1.20.5 \
   --values "${SCRIPT_DIR}/values.yaml" \
   --wait --timeout 10m
 

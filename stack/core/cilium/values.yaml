@@ -20,6 +20,12 @@ bpf:
 
 hubble:
   enabled: true
+  # Hubble's CA and the server and relay certificates it signs are issued in the
+  # cluster by certgen, the Job and CronJob this method renders, as they are on
+  # the EKS clusters. The chart's default, helm, generates them as it renders.
+  tls:
+    auto:
+      method: cronJob
   relay:
     enabled: true
     # Flow API control plane, not the datapath — throttling it delays
