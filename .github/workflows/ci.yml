@@ -115,14 +115,16 @@ jobs:
       # The step above reads the customManagers and the hold. This one reads the
       # whole config the way Renovate loads it, so an option Renovate does not
       # know, or one it would migrate, fails here rather than being dropped or
-      # rewritten when Renovate runs. The validator comes from Renovate's own
-      # image, pinned by tag and digest.
+      # rewritten when Renovate runs. Given no file, the validator finds
+      # renovate.json and validates it as the repository config it is; a file
+      # named on the command line is validated as global config instead. The
+      # validator comes from Renovate's own image, pinned by tag and digest.
       - name: renovate-config-validator --strict accepts renovate.json
         env:
           RENOVATE_IMAGE: ghcr.io/renovatebot/renovate:45.25.2@sha256:e2aadc3ae020a057e6c8bffc3a3d464c83275fe0e6382e6ac540e6af91e42fdd
         run: |
           docker run --rm --volume "$PWD:/work:ro" --workdir /work \
-            --entrypoint renovate-config-validator "$RENOVATE_IMAGE" --strict renovate.json
+            --entrypoint renovate-config-validator "$RENOVATE_IMAGE" --strict
 
   chart-provenance:
     name: Every chart pin is recorded
