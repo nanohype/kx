@@ -122,6 +122,19 @@
       "prBodyNotes": [
         "The schema gate holds every Cilium kind to the CRDs vendored at the pinned release. Run `scripts/vendor-schemas.py cilium {{{newVersion}}}` on this branch and commit `schemas/`, or the render is refused."
       ]
+    },
+    {
+      "description": [
+        "A chart's values.yaml belongs to Renovate's helm-values manager, which reads the image pins in it and proposes them in a PR of their own. The image manager above matches the same lines, so without this rule each of those pins is proposed twice, once inside the kx-stack-charts batch. velero-plugin-for-aws is the case in the tree: its pin moves with Velero's, so inside the batch it holds back every chart bump beside it.",
+        "Turned off for the regex manager alone, so the update still exists in the helm-values manager's PR, visible and releasable. The image manager keeps watching the manifests kx applies directly, which no other manager reads."
+      ],
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchFileNames": [
+        "stack/**/values.yaml"
+      ],
+      "enabled": false
     }
   ]
 }
