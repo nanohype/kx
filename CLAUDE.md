@@ -108,7 +108,7 @@ holds this table to the gate's `needs`, both ways.
 | Job | Holds |
 |---|---|
 | `lint` | the linters and static checks over the tree, and the prose a change adds, listed for a reader |
-| `renovate-coverage` | every chart pin is watched by a Renovate manager |
+| `renovate-coverage` | every chart pin is watched by a Renovate manager, every chart the catalog pins is held until the catalog moves it, and `renovate-config-validator --strict` accepts `renovate.json` |
 | `chart-provenance` | every chart pin has a provenance record, and every record a pin |
 | `mirror` | every chart pin matches the eks-gitops catalog at the recorded ref, or is a declared divergence |
 | `render` | the tree's invariants, then every slice rendered clusterless at its pinned version and held to the gates that read a render, against schemas vendored under `schemas/` by `scripts/vendor-schemas.py`, so nothing is read over the network |
@@ -124,8 +124,9 @@ reddens pull requests that did not cause them.
 Every tool a workflow installs is pinned to a version and checked against a
 recorded digest: the Python tools from `.github/lint-requirements.txt`,
 `.github/gate-requirements.txt` and `.github/test-requirements.txt` with
-`--require-hashes`, helm through `.github/actions/helm`, and each binary from its
-release with a sha256.
+`--require-hashes`, helm through `.github/actions/helm`, each binary from its
+release with a sha256, and Renovate's config validator from its image by tag and
+digest.
 
 ## What NOT to do
 
