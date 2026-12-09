@@ -2,7 +2,7 @@
 """Vendor the schemas the render gate validates against, from the pinned releases.
 
     scripts/vendor-schemas.py kubernetes <version>   # the node image's Kubernetes, e.g. 1.36.1
-    scripts/vendor-schemas.py cilium <version>       # the Cilium chart's pin, e.g. 1.19.6
+    scripts/vendor-schemas.py cilium <version>       # the Cilium chart's pin, e.g. 1.20.5
     scripts/vendor-schemas.py --check                # re-fetch every recorded release, compare
 
 check-rendered-schemas.py validates every rendered resource without the network,
