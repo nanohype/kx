@@ -90,6 +90,17 @@
         "image:\\s*(?<depName>[a-z0-9._/-]+):(?<currentValue>[A-Za-z0-9][A-Za-z0-9._-]*)\\s"
       ],
       "datasourceTemplate": "docker"
+    },
+    {
+      "description": "Container images a workflow step runs, named by an `_IMAGE` env key with a tag and a digest. Renovate's github-actions manager reads `uses:` and a job's container, not an image a step runs, so without this the image ci.yml runs renovate-config-validator from would age with nothing to say so. The tag and the digest move together.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/.+\\.yml$/"
+      ],
+      "matchStrings": [
+        "[A-Z][A-Z0-9_]*_IMAGE:\\s*(?<depName>[a-z0-9.-]+(?:/[a-z0-9._-]+)+):(?<currentValue>[0-9][^@\\s]*)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
     }
   ],
   "packageRules": [
@@ -124,7 +135,8 @@
     },
     {
       "description": [
-        "The charts stack/upstream.json declares kx-only. The catalog does not pin them, so nothing upstream decides their version, and they move in the kx-stack-charts batch."
+        "The charts stack/upstream.json declares kx-only. The catalog does not pin them, so nothing upstream decides their version, and they move in the kx-stack-charts batch.",
+        "A chart declared with a `version` divergence is not released and stays held. Its pin differs from the catalog's on purpose and is moved by hand, with its reason, which is also why mirror-check.py sync leaves it alone."
       ],
       "matchManagers": [
         "custom.regex"

@@ -18,7 +18,9 @@ them would pass this check and silently match nothing in production.
 And it holds the release of chart pins to the catalog. renovate.json keeps every
 chart an install.sh pins on the Dependency Dashboard and releases, by name, the
 charts stack/upstream.json declares kx-only. Those names are the one part
-Renovate cannot derive, so this checks them against the declarations.
+Renovate cannot derive, so this checks them against the declarations. A chart
+declared with a `version` divergence is not kx-only and stays held: its pin
+moves by hand, with its reason.
 """
 
 from __future__ import annotations
