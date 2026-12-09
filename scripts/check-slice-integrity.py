@@ -376,10 +376,30 @@ RENOVATE_ONE_MANAGER = json.dumps(
                 ],
                 "datasourceTemplate": "helm",
             }
-        ]
+        ],
+        # The hold on every install.sh chart, and the release of the one chart
+        # UPSTREAM_ONE_KX_ONLY declares kx-only, so the gate's release check
+        # passes in both trees and cannot be the reason it rejects.
+        "packageRules": [
+            {
+                "matchManagers": ["custom.regex"],
+                "matchFileNames": ["stack/**/install.sh"],
+                "matchDatasources": ["helm", "docker"],
+                "groupName": None,
+                "dependencyDashboardApproval": True,
+            },
+            {
+                "matchManagers": ["custom.regex"],
+                "matchPackageNames": ["k"],
+                "dependencyDashboardApproval": False,
+            },
+        ],
     },
     indent=2,
 ) + "\n"
+
+# What check-renovate-coverage holds the release above to.
+UPSTREAM_ONE_KX_ONLY = '{"divergences": [{"chart": "k", "kind": "kx-only", "reason": "r"}]}\n'
 
 WATCHED_PIN = (
     "helm repo add w https://w --force-update >/dev/null\n"
@@ -489,10 +509,12 @@ GATE_PROBES: dict[str, dict] = {
         # matches — which is the violation this probe plants, and which the
         # rejection has to name.
         "bad": {"renovate.json": RENOVATE_ONE_MANAGER,
+                "stack/upstream.json": UPSTREAM_ONE_KX_ONLY,
                 "stack/s/w/install.sh": WATCHED_PIN,
                 "stack/s/a/install.sh": "helm repo add x https://x --force-update >/dev/null\n"
                                         "helm upgrade --install a x/a --ver 1.2.3\n"},
         "good": {"renovate.json": RENOVATE_ONE_MANAGER,
+                 "stack/upstream.json": UPSTREAM_ONE_KX_ONLY,
                  "stack/s/w/install.sh": WATCHED_PIN},
     },
     "check-chart-deprecation.py": {

@@ -14,6 +14,11 @@ break coverage, and this says so.
 It also rejects regex constructs Renovate cannot run. Renovate uses RE2, which
 has no backreferences and no lookaround; Python's `re` has both. A pattern using
 them would pass this check and silently match nothing in production.
+
+And it holds the release of chart pins to the catalog. renovate.json keeps every
+chart an install.sh pins on the Dependency Dashboard and releases, by name, the
+charts stack/upstream.json declares kx-only. Those names are the one part
+Renovate cannot derive, so this checks them against the declarations.
 """
 
 from __future__ import annotations
@@ -305,9 +310,27 @@ def self_test() -> int:
         "matchStrings": [r"KX_NO_SUCH_PIN (?<depName>\S+) (?<currentValue>\S+)"],
         "datasourceTemplate": "helm",
     })
+    # The hold on the catalog's charts and its release, each broken once. They
+    # touch packageRules alone, which no other check reads.
+    def release_of(cfg):
+        return next(r for r in cfg["packageRules"] if r.get("dependencyDashboardApproval") is False)
+    left_held = copy.deepcopy(shipped)
+    release_of(left_held)["matchPackageNames"] = release_of(left_held)["matchPackageNames"][1:]
+    let_through = copy.deepcopy(shipped)
+    release_of(let_through)["matchPackageNames"] = release_of(let_through)["matchPackageNames"] + ["cilium"]
+    no_hold = copy.deepcopy(shipped)
+    no_hold["packageRules"] = [r for r in no_hold["packageRules"] if not holds_every_chart(r)]
+    released_first = copy.deepcopy(shipped)
+    moved = release_of(released_first)
+    released_first["packageRules"].remove(moved)
+    released_first["packageRules"].insert(0, moved)
     config_breaks = [
         ("a manager carrying a key Renovate does not know", unknown_key),
         ("a manager that applies to no file in the tree", dead_manager),
+        ("a kx-only chart the release leaves held", left_held),
+        ("a chart the catalog pins, released", let_through),
+        ("no rule holding the charts the install.sh files pin", no_hold),
+        ("the release placed before the hold", released_first),
     ]
     for label, cfg in config_breaks:
         with contextlib.redirect_stdout(io.StringIO()):
@@ -317,6 +340,18 @@ def self_test() -> int:
             print(f"  ACCEPTED  {label}   <-- not caught")
         else:
             print(f"  rejected  {label}")
+
+    # The declarations the release is held to live in stack/upstream.json. A tree
+    # without it is refused by name, rather than read as declaring every chart
+    # kx-only or none of them.
+    with scratch.tree({"renovate.json": "{}\n"}, prefix="kx-renovate-") as bare, \
+            contextlib.redirect_stdout(io.StringIO()) as said:
+        rc = mirrored_charts_are_held(shipped, bare)
+    if rc == 0 or "stack/upstream.json is absent" not in said.getvalue():
+        failures.append("a tree with no stack/upstream.json is refused by name")
+        print("  ACCEPTED  a tree with no stack/upstream.json")
+    else:
+        print("  rejected  a tree with no stack/upstream.json, by name")
 
     # Deleting the config must fail the gate, not empty it. compile_patterns
     # refuses a config with no customManagers — without that, an empty pattern
@@ -409,7 +444,7 @@ def self_test() -> int:
     if failures:
         print(f"\nFAIL  {len(failures)} case(s) wrong.")
         return 1
-    print(f"\nOK    {len(breaks) + len(config_breaks) + 6} case(s) behave as specified.")
+    print(f"\nOK    {len(breaks) + len(config_breaks) + 7} case(s) behave as specified.")
     return 0
 
 
@@ -506,15 +541,86 @@ def no_dead_managers(cfg, root: pathlib.Path = ROOT) -> int:
     return 0
 
 
-def verdict(cfg, root: pathlib.Path) -> int:
-    """The tree's verdict: the config well formed, every manager alive, every pin watched.
+# The rule that holds every chart an install.sh pins: the regex managers, those
+# files, and the two datasources a chart pin resolves through, a helm repository
+# or an OCI registry. A rule naming packages is a release or a note, not the hold.
+HOLD_FILES = "stack/**/install.sh"
+HOLD_DATASOURCES = {"helm", "docker"}
 
-    In that order. A malformed manager makes the other two answer about rules
+
+def holds_every_chart(rule) -> bool:
+    """Whether a package rule is the hold on every chart an install.sh pins."""
+    return (rule.get("dependencyDashboardApproval") is True
+            and "custom.regex" in (rule.get("matchManagers") or [])
+            and HOLD_FILES in (rule.get("matchFileNames") or [])
+            and HOLD_DATASOURCES <= set(rule.get("matchDatasources") or [])
+            and "matchPackageNames" not in rule)
+
+
+def mirrored_charts_are_held(cfg, root: pathlib.Path = ROOT) -> int:
+    """Every chart the catalog pins waits for the catalog, and only those charts.
+
+    mirror-check.py fails a pin that differs from the catalog at upstream.ref, so
+    a Renovate bump of a chart the catalog pins cannot merge before the catalog
+    ships that version. Inside the kx-stack-charts batch, such a bump holds back
+    everything beside it. renovate.json therefore holds every install.sh chart,
+    and one later rule releases the kx-only ones by name. A kx-only chart missing
+    from that rule waits for a catalog that will never move it. A chart the
+    catalog pins, named there, moves ahead of the catalog. A release placed
+    before the hold releases nothing, because a later rule wins.
+    """
+    manifest = root / "stack" / "upstream.json"
+    if not manifest.is_file():
+        print("FAIL  stack/upstream.json is absent, so nothing says which charts the "
+              "catalog pins and which are kx-only.")
+        return 1
+    kx_only = sorted(d["chart"] for d in json.loads(manifest.read_text()).get("divergences", [])
+                     if d.get("kind") == "kx-only")
+    rules = cfg.get("packageRules") or []
+    holds = [i for i, r in enumerate(rules) if holds_every_chart(r)]
+    releases = [i for i, r in enumerate(rules) if r.get("dependencyDashboardApproval") is False]
+    problems = []
+    if not holds:
+        problems.append(f"no package rule holds the charts the install.sh files pin: one "
+                        f"matching custom.regex, {HOLD_FILES} and the helm and docker "
+                        f"datasources, with dependencyDashboardApproval true.")
+    if len(releases) != 1:
+        problems.append(f"{len(releases)} package rule(s) set dependencyDashboardApproval "
+                        f"false, where exactly one, naming the kx-only charts, releases them.")
+    else:
+        at = releases[0]
+        named = set(rules[at].get("matchPackageNames") or [])
+        if held := sorted(set(kx_only) - named):
+            problems.append(f"packageRules[{at}] leaves {', '.join(held)} held, which "
+                            f"stack/upstream.json declares kx-only: no catalog pin will ever "
+                            f"move those charts.")
+        if ahead := sorted(named - set(kx_only)):
+            problems.append(f"packageRules[{at}] releases {', '.join(ahead)}, which "
+                            f"stack/upstream.json does not declare kx-only: Renovate would "
+                            f"move those charts ahead of the catalog.")
+        if holds and at < max(holds):
+            problems.append(f"packageRules[{at}] comes before the hold it releases from, "
+                            f"and a later rule wins, so it releases nothing.")
+    if problems:
+        print(f"FAIL  the charts the catalog pins are not held for it — "
+              f"{len(problems)} problem(s):")
+        for p in problems:
+            print(f"        {p}")
+        return 1
+    return 0
+
+
+def verdict(cfg, root: pathlib.Path) -> int:
+    """The tree's verdict: the config well formed, every manager alive, the catalog's
+    charts held for it, every pin watched.
+
+    In that order. A malformed manager makes the others answer about rules
     Renovate would never run. main() reports this, and the self-test drives the
     same function, so a check that leaves the chain is one the self-test sees go.
     """
     corpus = sorted(glob.glob(str(root / "stack/*/*/install.sh")))
     return (config_is_well_formed(cfg) or no_dead_managers(cfg, root)
+            or mirrored_charts_are_held(cfg, root)
             or coverage(compile_patterns(cfg), corpus, root=root))
 
 
