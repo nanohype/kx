@@ -16,6 +16,6 @@ kubectl --request-timeout=60s create namespace seaweedfs --dry-run=client -o yam
 
 deadline 900 helm upgrade --install seaweedfs seaweedfs/seaweedfs \
   --namespace seaweedfs \
-  --version 4.56.0 \
+  --version 4.57.0 \
   --values "${SCRIPT_DIR}/values.yaml" \
   --wait --timeout 10m
