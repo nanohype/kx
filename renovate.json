@@ -179,6 +179,25 @@
         "stack/**/values.yaml"
       ],
       "enabled": false
+    },
+    {
+      "description": [
+        "velero-plugin-for-aws moves its minor only together with Velero's. Each plugin minor is built for one Velero minor (the plugin's compatibility table pairs v1.14.x with Velero 1.18.x and v1.15.x with 1.19.x), and the Velero minor is whatever the chart version in stack/data/velero/install.sh ships. Renovate sees the plugin image in values.yaml and the chart in install.sh as unrelated updates, so on its own it offers a plugin minor the installed Velero does not support, and a kind cluster carrying that pair fails only when a backup or restore runs.",
+        "Patches inside the pinned minor still flow through the helm-charts group. A minor or major waits on the Dependency Dashboard with a checkbox, to be released in the same change that moves the chart to the matching Velero minor. dependencyDashboardApproval rather than allowedVersions keeps the held update visible, where an allowedVersions ceiling would hide it and outlive the chart move that should lift it.",
+        "Placed after the grouping rules for the same reason as the cilium rule: a consumer's packageRules are appended after the preset's and later rules win, so groupName: null pulls the held update out of the preset's helm-charts group."
+      ],
+      "matchManagers": [
+        "helm-values"
+      ],
+      "matchPackageNames": [
+        "velero/velero-plugin-for-aws"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "major"
+      ],
+      "groupName": null,
+      "dependencyDashboardApproval": true
     }
   ]
 }
