@@ -4,8 +4,11 @@
 # Run `velero backup create test --include-namespaces my-project` after install.
 
 initContainers:
+  # The plugin's minor tracks Velero's: v1.14.x is the line the plugin's compatibility table
+  # pairs with Velero 1.18.x, the Velero the chart version in install.sh ships. Move the two
+  # together.
   - name: velero-plugin-for-aws
-    image: velero/velero-plugin-for-aws:v1.15.0
+    image: velero/velero-plugin-for-aws:v1.14.5
     volumeMounts:
       - mountPath: /target
         name: plugins
