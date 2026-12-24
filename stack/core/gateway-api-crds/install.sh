@@ -8,7 +8,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../../cluster/kubeconfig.sh
 . "${SCRIPT_DIR}/../../../cluster/kubeconfig.sh"
 
-GATEWAY_API_VERSION="v1.7.0"
+GATEWAY_API_VERSION="v1.7.1"
 # The digest of the manifest that version publishes. `kubectl apply -f <url>`
 # fetches and applies in one step, so without this the CRDs that define every
 # route kind in the cluster are whatever the release host serves at the moment

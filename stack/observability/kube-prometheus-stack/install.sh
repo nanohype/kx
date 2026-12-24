@@ -17,6 +17,6 @@ kubectl --request-timeout=60s create namespace monitoring --dry-run=client -o ya
 
 deadline 900 helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
   --namespace monitoring \
-  --version 96.2.1 \
+  --version 96.9.1 \
   --values "${SCRIPT_DIR}/values.yaml" \
   --wait --timeout 10m
