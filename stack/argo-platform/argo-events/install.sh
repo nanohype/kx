@@ -13,6 +13,6 @@ kubectl --request-timeout=60s create namespace argo --dry-run=client -o yaml | k
 
 deadline 900 helm upgrade --install argo-events argo/argo-events \
   --namespace argo \
-  --version 2.4.28 \
+  --version 2.5.1 \
   --values "${SCRIPT_DIR}/values.yaml" \
   --wait --timeout 10m

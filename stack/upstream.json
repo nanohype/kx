@@ -69,6 +69,11 @@
       "chart": "nats",
       "kind": "kx-only",
       "reason": "Local queue and stream substrate standing in for SQS and Kinesis, so a tenant declaring a queue datastore has something to bind to."
+    },
+    {
+      "chart": "argo-events",
+      "kind": "version",
+      "reason": "kx pins 2.5.1 and the catalog, at upstream.ref, pins 2.4.28. 2.4.28 renders argo-events v1.9.11, whose binaries carry CRITICAL findings that v1.9.14 closes, and image-cves.yml fails on them here. The ref stays where it is because every later catalog commit also moves Loki to chart 22, a major. This entry lifts when upstream.ref reaches a commit that pins 2.5.1."
     }
   ],
   "_crdInstallers_README": "eks-gitops installs some CRDs from a dedicated Application whose source is a git directory rather than a chart. Those carry no `chart` key, so the version comparison cannot see them — so a CRD installer upstream can change how a kind reaches the cluster with every version check still reporting a match. kx has no ArgoCD and no sync waves, so it reaches the same end by a different mechanism; each installer upstream must name that mechanism here. An entry is a decision on the record.",
