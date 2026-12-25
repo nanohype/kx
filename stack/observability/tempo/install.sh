@@ -23,6 +23,6 @@ kubectl --request-timeout=60s create namespace monitoring --dry-run=client -o ya
 
 deadline 900 helm upgrade --install tempo grafana-community/tempo \
   --namespace monitoring \
-  --version 3.2.1 \
+  --version 3.2.2 \
   --values "${SCRIPT_DIR}/values.yaml" \
   --wait --timeout 10m
