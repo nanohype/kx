@@ -8,14 +8,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../../cluster/kubeconfig.sh
 . "${SCRIPT_DIR}/../../../cluster/kubeconfig.sh"
 
-GATEWAY_API_VERSION="v1.7.0"
+GATEWAY_API_VERSION="v1.7.1"
 # The digest of the manifest that version publishes. `kubectl apply -f <url>`
 # fetches and applies in one step, so without this the CRDs that define every
 # route kind in the cluster are whatever the release host serves at the moment
 # of the call — on the core path of every `task up`, before anything else is
 # installed. Checked here rather than trusted, the same way ci.yml checks
 # kubeconform before putting it on PATH.
-GATEWAY_API_SHA256="e6d2d3407717f54b579b22ad4d164b6863895b3524f21250b0da0c1ff9a05d53"
+GATEWAY_API_SHA256="4ad1573922c39c36a5806212862d913729b7d7d2c99fad09966ccfad5505da4a"
 
 # Experimental channel — superset of standard. Required by Cilium's Gateway API controller,
 # which references TLSRoute v1alpha2 (still alpha → ships only in the experimental channel).
