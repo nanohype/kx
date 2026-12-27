@@ -270,7 +270,9 @@ fi
 # - no-helm: the script has no helm block at all, so there is nothing to lift.
 #   gateway-api-crds is kubectl-apply only; bedrock-credentials installs no
 #   chart, it applies two Kyverno policies and an aggregated ClusterRole, plain
-#   manifests listed in MANIFESTS below.
+#   manifests listed in MANIFESTS below. kyverno-policies applies policies read
+#   from a sibling eks-gitops checkout, which are tested in eks-gitops CI, where
+#   they live.
 # - sibling-chart: the script does have a helm block, but its chart is read from
 #   a sibling eks-gitops checkout rather than pinned here (see
 #   renders_sibling_chart). druid renders via helm template → filter → kubectl
@@ -280,6 +282,7 @@ SKIP=(
   "stack/core/gateway-api-crds:no-helm"
   "stack/data/druid:sibling-chart"
   "stack/ai-platform/bedrock-credentials:no-helm"
+  "stack/security/kyverno-policies:no-helm"
 )
 
 # Plain manifests a slice applies with `kubectl apply -f`, written into the

@@ -177,9 +177,10 @@ The fetched artifacts checked against a recorded digest:
   republished version changes what installs.
 - **Publishers are trusted at the pinned version.** A malicious release that
   carries no known vulnerability passes every check here.
-- **Some charts come from sibling checkouts.** Druid's chart is read from the
-  eks-gitops checkout beside kx, and the operator's from the eks-agent-platform
-  checkout. Each installs as that checkout stands.
+- **Some charts and policies come from sibling checkouts.** Druid's chart and
+  the Kyverno tenant rules are read from the eks-gitops checkout beside kx, and
+  the operator's chart from the eks-agent-platform checkout. Each installs as
+  that checkout stands.
 - **Only CRITICAL fails the scan.** Severities below it do not fail the
   scheduled scan.
 

@@ -1,6 +1,6 @@
 # kyverno for kx
-# Admission policy engine. eks-gitops has a full policy library — kx installs the engine and
-# leaves policy authoring to per-project needs.
+# Admission policy engine. The rules it enforces come from the eks-gitops policy library,
+# through ../kyverno-policies, and from whatever a project adds.
 
 admissionController:
   replicas: 1

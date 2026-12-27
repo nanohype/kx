@@ -84,7 +84,7 @@ reader and what runs.
 Order inside a slice follows the same dependency rule: CRDs before the
 controllers that watch them, and a controller before anything it reconciles.
 
-These addons cannot be helm releases, and their installers say why:
+These addons are not helm releases, and their installers say why:
 
 - **Druid** runs the production chart from the eks-gitops catalog unmodified.
   It is rendered with `helm template`, filtered by
@@ -94,6 +94,9 @@ These addons cannot be helm releases, and their installers say why:
   the stored release would not fit the Secret helm keeps it in. The slice's
   disable runs its `uninstall.sh` instead of `helm uninstall`
   ([0009](adr/0009-oversized-charts-apply-server-side.md)).
+- **kyverno-policies** installs no chart. It applies the identity and
+  networking policy groups from a sibling eks-gitops checkout, unmodified. They
+  are removed with the CRDs in the kyverno release.
 
 Where production uses an AWS service kind cannot run, the local equivalent
 takes the directory that role would occupy, under its own name, and its

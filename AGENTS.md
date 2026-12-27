@@ -126,6 +126,12 @@ gateway that answers nothing looks identical to a working one in all of them.
 
 The operator reconciles Namespace, ResourceQuota, NetworkPolicy, AppProject — same as production. The AWS-side reconcile (IAM role creation, KMS grants, S3 bucket policies) is switched off, not attempted and failed: `stack/ai-platform/operator/values.yaml` passes `--disable-aws`, because there is no Pod Identity association on the operator pod to authenticate it.
 
+With the security slice enabled, a Platform's namespace also refuses what a cluster
+refuses: `stack/security/kyverno-policies` loads the identity and networking rules from
+the sibling `eks-gitops` checkout. They match the labels the operator puts on the
+namespace it creates, so a namespace made with `kubectl create namespace` is held to
+none of them, whatever its name.
+
 ## Conventions
 
 - `task up` always produces a cluster named `kx` with the `kind-kx` kubeconfig context, in `.kube/config` at the repository root. kx never reads, writes or switches the context of your own kubeconfig, and every kx task and script refuses to act on any cluster but that one
