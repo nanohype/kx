@@ -113,6 +113,9 @@ fi
 # accepts and never answers would hold it open. Ten minutes is far past a
 # passing run and bounds a stuck one. Exported rather than set on the command,
 # so the suite deadline starts in the background reads them for certain.
+#
+# --fail-if-no-match, because pnpm exits 0 when a filter names no package, and
+# a renamed package would then pass here without a probe being sent.
 cd "${REPO}"
 export GATEWAY_ENDPOINT="http://localhost:${LOCAL_PORT}" GATEWAY_ROUTE="${ROUTE}"
-deadline 600 pnpm --filter @eks-agent/gateway-conformance --silent conformance
+deadline 600 pnpm --filter @nanohype/eks-agent-gateway-conformance --fail-if-no-match --silent conformance
