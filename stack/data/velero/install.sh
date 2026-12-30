@@ -15,6 +15,6 @@ kubectl --request-timeout=60s create namespace velero --dry-run=client -o yaml |
 
 deadline 900 helm upgrade --install velero vmware-tanzu/velero \
   --namespace velero \
-  --version 12.2.5 \
+  --version 12.2.6 \
   --values "${SCRIPT_DIR}/values.yaml" \
   --wait --timeout 10m
