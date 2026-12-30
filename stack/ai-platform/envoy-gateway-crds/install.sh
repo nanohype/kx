@@ -42,7 +42,7 @@ MANIFEST="$(mktemp)"
 trap 'rm -f "${MANIFEST}"' EXIT
 
 deadline 300 helm template envoy-gateway-crds oci://docker.io/envoyproxy/gateway-crds-helm \
-  --version 1.10.0 \
+  --version 1.10.1 \
   --values "${SCRIPT_DIR}/values.yaml" >"${MANIFEST}"
 
 kubectl apply --server-side --force-conflicts --field-manager envoy-gateway-crds \
