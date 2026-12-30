@@ -60,7 +60,7 @@ the current context there. Run it again after `task reset`, which gives the API 
 | Slice | Charts | Command |
 |---|---|---|
 | observability | kube-prometheus-stack, loki, tempo, otel-collector, grafana-operator, opencost | `task stack:observability:enable` |
-| security | kyverno, falco, trivy-operator | `task stack:security:enable` |
+| security | kyverno (+ the eks-gitops tenant rules), falco, trivy-operator | `task stack:security:enable` |
 | autoscaling | keda, vpa, goldilocks, descheduler | `task stack:autoscaling:enable` |
 | argo-platform | argo-events, argo-rollouts, argo-workflows | `task stack:argo-platform:enable` |
 | secrets | external-secrets (kubernetes provider) | `task stack:secrets:enable` |
@@ -108,6 +108,8 @@ Every `install.sh` is idempotent, so the first move for a slice that failed part
 | A Gateway reports `Programmed=False`, reason `AddressNotAssigned` | Cilium gives each Gateway a LoadBalancer Service, and nothing on kind assigns one an address. The Gateway is still Accepted | Expected on kind, where Gateways are reached in-cluster through their Service, `cilium-gateway-<name>`. From the host, use an Ingress on `localhost:80` / `:443` |
 | `task stack:ai-platform:enable` fails on the operator | No sibling `eks-agent-platform` checkout — the operator image is built locally, not published | Clone it beside `kx`, or set `KX_EKS_AGENT_PLATFORM_DIR` |
 | `task stack:data:druid:enable` fails on a missing chart | Druid runs the unmodified `eks-gitops` chart from a sibling checkout | Clone `eks-gitops` beside `kx`, or set `KX_DRUID_CHART_DIR` |
+| `task stack:security:enable` fails with `policies were not found` | The tenant rules are read from a sibling `eks-gitops` checkout. Kyverno, falco and trivy-operator are installed by then | Clone `eks-gitops` beside `kx`, or set `KX_EKS_GITOPS_DIR`, then enable the slice again |
+| A write in a Platform's namespace is refused by `restrict-tenant-…` or `restrict-gateway-proxy-labels` | The security slice loads the rules a cluster holds a team to: only the operator writes egress, pods run as `tenant-runtime`, and no External Secrets kind is written | A cluster refuses the same write, so change the manifest. A CloudNativePG `Cluster` there needs `serviceAccountName: tenant-runtime` |
 | Bedrock calls return `AccessDeniedException` | The `bedrock-credentials` slice is not installed, the profile's session expired (`task stack:ai-platform:credentials:verify` reports when it does), or the account does not allow Bedrock in the signing region | `aws sso login`, then `task stack:ai-platform:credentials`; `AWS_REGION` picks the signing region (default us-east-1) |
 | `bedrock-credentials` refuses to install | Kyverno is absent, or older than the GeneratingPolicy and MutatingPolicy kinds the slice declares | `task stack:security:enable` first |
 | `bedrock-credentials` refuses the profile's credentials | They carry no expiry or session token — a long-lived access key, or a session the aws CLI reported no expiry for — or the session has already expired. A copy in every tenant namespace has to stop working by itself | Use an SSO or assumed-role profile, renewed (`aws sso login`) |

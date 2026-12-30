@@ -7,10 +7,15 @@ tasks:
       - bash {{.TASKFILE_DIR}}/kyverno/install.sh
       - bash {{.TASKFILE_DIR}}/trivy-operator/install.sh
       - bash {{.TASKFILE_DIR}}/falco/install.sh
+      # Last, because it needs the sibling eks-gitops checkout: without one the
+      # task fails here, with the slice's charts installed.
+      - bash {{.TASKFILE_DIR}}/kyverno-policies/install.sh
 
   disable:
     desc: Uninstall security slice
     cmds:
+      # kyverno-policies has no line of its own: its policies go with the CRDs
+      # the kyverno release holds.
       - KUBECONFIG='{{.ROOT_DIR}}/.kube/config' helm uninstall -n falco falco                   || true
       - KUBECONFIG='{{.ROOT_DIR}}/.kube/config' helm uninstall -n trivy-system trivy-operator   || true
       - KUBECONFIG='{{.ROOT_DIR}}/.kube/config' helm uninstall -n kyverno kyverno               || true

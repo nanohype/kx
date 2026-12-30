@@ -1,6 +1,18 @@
 # kyverno for kx
-# Admission policy engine. eks-gitops has a full policy library — kx installs the engine and
-# leaves policy authoring to per-project needs.
+# Admission policy engine. The rules it enforces come from the eks-gitops policy library,
+# through ../kyverno-policies, and from whatever a project adds.
+
+# Kyverno admits whatever its chart's filter list (config.resourceFilters) names
+# without reading a policy. These four entries hide ReplicaSets and Bindings,
+# which the rules ../kyverno-policies loads match, so they come off the list, as
+# they do in eks-gitops. Each is written as the chart writes it: one that differs
+# takes nothing off.
+config:
+  resourceFiltersExclude:
+    - "[Binding,*,*]"
+    - "[Pod/binding,*,*]"
+    - "[ReplicaSet,*,*]"
+    - "[ReplicaSet/?*,*,*]"
 
 admissionController:
   replicas: 1

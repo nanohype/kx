@@ -40,6 +40,8 @@ eks-agent-platform mirror (these are direct mirrors, not substitutes):
 | operator (ns eks-agent-platform) | stack/ai-platform/operator | Built from the sibling eks-agent-platform checkout + kind-loaded (image isn't published); `--disable-aws`, cilium netpol. Override the repo path with `KX_EKS_AGENT_PLATFORM_DIR` |
 | nvidia-gpu-operator / nvidia-dra-driver / aws-neuron-device-plugin | (not applicable) | No GPUs on kind |
 
+eks-gitops policy mirror — `stack/security/kyverno-policies` applies the `eks-gitops/policies/kyverno/identity/` and `eks-gitops/policies/kyverno/networking/` groups unmodified, from the sibling eks-gitops checkout as it stands. Override the repo path with `KX_EKS_GITOPS_DIR`. `supply-chain` stays out, because it verifies image signatures and kx builds the operator image itself, unsigned. The rules match only the namespaces the eks-agent-platform operator creates.
+
 eks-gitops catalog mirror — `stack/data/druid/` runs the production chart (`eks-gitops/catalog/druid/chart/`) **unmodified** via a post-renderer (`stack/data/druid/post-renderer.py`) that strips EKS-only resources:
 
 - **Chart drift policy:** when the upstream chart changes (eks-gitops), re-render and verify the post-renderer still cleanly removes what it expects. The post-renderer skips kinds `NodePool`, `EC2NodeClass`, `ExternalSecret` and strips nodeSelector labels in the set `karpenter.k8s.aws/instance-family`, `karpenter.sh/capacity-type`, `eks.amazonaws.com/nodegroup`, plus the chart helper's hard-coded `kubernetes.io/arch` and `kubernetes.io/os`. If the upstream chart adds new EKS-only resources, extend the skip list, and this sentence with it: `check-slice-integrity.py` holds the two to each other.
@@ -96,7 +98,7 @@ An addon whose chart cannot be stored as a helm release renders it with
 
 - Top-level: `task up | down | reset | status | stack:* | port-forward:* | test:*`
 - Per-slice: `stack/<slice>/Taskfile.yaml` provides `enable` and `disable` targets that loop over the slice's addons
-- Slice enable runs `install.sh` per addon in order; disable runs `helm uninstall` per addon, or the addon's `uninstall.sh` where there is no release to uninstall (envoy-gateway-crds, bedrock-credentials)
+- Slice enable runs `install.sh` per addon in order; disable runs `helm uninstall` per addon, or the addon's `uninstall.sh` where there is no release to uninstall (envoy-gateway-crds, bedrock-credentials). kyverno-policies needs neither: its policies go with the CRDs in the kyverno release
 - Every script that reaches the cluster sources `cluster/kubeconfig.sh` right after it sets `SCRIPT_DIR`, and every Taskfile command that runs kubectl, helm or kind carries `KUBECONFIG='{{.ROOT_DIR}}/.kube/config'` itself. A Taskfile's `env:` cannot do this, because it never overrides a `KUBECONFIG` the shell already exports. `check-slice-integrity.py` refuses a command that reaches a cluster without its binding
 
 ## CI
